@@ -87,6 +87,48 @@ function getLineClient() {
   });
 }
 
+function toLineMessages(
+  messages: LineSimMessage[],
+  userId: string,
+  baseUrl: string
+): line.messagingApi.Message[] {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  return messages
+    .map((m): line.messagingApi.Message | null => {
+      if (m.kind === 'shop_carousel') return shopListFlex(getAllShops());
+      if (m.kind === 'menu_carousel' && m.menuItems) {
+        const items = m.menuItems
+          .map((mi) => getAllMenuItems().find((x) => x.itemId === mi.itemId))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x));
+        return menuListFlex(items, cleanBase);
+      }
+      if (m.kind === 'cart_card') {
+        const cart = getCart(userId);
+        if (cart) {
+          const shop = getShopById(cart.shopId);
+          return cartFlex(cart, shop?.name || 'ร้านค้า');
+        }
+      }
+      if (m.kind === 'order_summary' && m.orderSummary) {
+        return orderSummaryFlex(
+          {
+            orderId: m.orderSummary.orderId,
+            shopName: m.orderSummary.shopName,
+            items: m.orderSummary.items,
+            total: m.orderSummary.total,
+            qrUrl: m.orderSummary.qrUrl,
+          },
+          cleanBase
+        );
+      }
+      if (m.kind === 'order_history' && m.orderHistory) {
+        return orderHistoryFlex(m.orderHistory);
+      }
+      return m.text ? { type: 'text', text: m.text } : null;
+    })
+    .filter((x): x is line.messagingApi.Message => Boolean(x));
+}
+
 async function performCheckout(userId: string, note?: string): Promise<Order> {
   const cart = getCart(userId);
   if (!cart || cart.items.length === 0) {
@@ -630,56 +672,31 @@ async function startServer() {
           eventType: 'text',
           text: event.message.text,
         });
-        const replyMsgs: line.messagingApi.Message[] = result.messages.map((m) => {
-          if (m.kind === 'shop_carousel') return shopListFlex(getAllShops());
-          if (m.kind === 'menu_carousel' && m.menuItems) {
-            return menuListFlex(
-              m.menuItems
-                .map((mi) => getAllMenuItems().find((x) => x.itemId === mi.itemId))
-                .filter((x): x is NonNullable<typeof x> => Boolean(x)),
-              baseUrl
-            );
-          }
-          if (m.kind === 'cart_card') {
-            const cart = getCart(userId);
-            if (cart) {
-              const shop = getShopById(cart.shopId);
-              return cartFlex(cart, shop?.name || 'ร้านค้า');
-            }
-          }
-          if (m.kind === 'order_summary' && m.orderSummary) {
-            return orderSummaryFlex(
-              {
-                orderId: m.orderSummary.orderId,
-                shopName: m.orderSummary.shopName,
-                items: m.orderSummary.items,
-                total: m.orderSummary.total,
-                qrUrl: m.orderSummary.qrUrl,
-              },
-              baseUrl
-            );
-          }
-          if (m.kind === 'order_history' && m.orderHistory) {
-            return orderHistoryFlex(m.orderHistory);
-          }
-          return { type: 'text', text: m.text || '' };
-        });
+        const replyMsgs = toLineMessages(result.messages, userId, baseUrl);
         if (replyMsgs.length > 0) {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: replyMsgs.slice(0, 5),
           });
         }
+      } else if (event.type === 'message' && event.message.type === 'sticker') {
+        await lineClient.replyMessage({
+          replyToken: event.replyToken,
+          messages: [{ type: 'text', text: 'รับสติกเกอร์แล้วครับ พิมพ์ "สั่งอาหาร" เพื่อดูเมนูได้เลย' }],
+        });
       } else if (event.type === 'postback') {
         const result = await handleSimulatorEvent({
           userId,
           eventType: 'postback',
           postbackData: event.postback.data,
         });
-        const firstText = result.messages.map((m) => m.text).filter(Boolean).join('\n');
+        const replyMsgs = toLineMessages(result.messages, userId, baseUrl);
         await lineClient.replyMessage({
           replyToken: event.replyToken,
-          messages: [{ type: 'text', text: firstText || 'ดำเนินการเรียบร้อย' }],
+          messages:
+            replyMsgs.length > 0
+              ? replyMsgs.slice(0, 5)
+              : [{ type: 'text', text: 'ดำเนินการเรียบร้อย' }],
         });
       }
     }
