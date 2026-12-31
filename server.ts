@@ -41,7 +41,7 @@ import {
   sanitizePromptPayId,
 } from './server/qr.ts';
 import {
-  RICH_MENU_SPECS,
+  buildRichMenuSpecs,
   cartFlex,
   menuListFlex,
   orderHistoryFlex,
@@ -58,7 +58,24 @@ import type {
 
 dotenv.config();
 
-const PORT = Number(process.env.PORT || 3000);
+function readCliArg(name: string): string | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === `--${name}` && args[i + 1]) {
+      return args[i + 1];
+    }
+    if (arg.startsWith(`--${name}=`)) {
+      return arg.slice(name.length + 3);
+    }
+  }
+  return undefined;
+}
+
+const cliPort = readCliArg('port');
+const cliHost = readCliArg('host');
+const PORT = Number(cliPort || process.env.PORT || 3000);
+const HOST = cliHost || '0.0.0.0';
 const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 if (!fs.existsSync(QR_DIR)) fs.mkdirSync(QR_DIR, { recursive: true });
@@ -1009,10 +1026,13 @@ async function startServer() {
     }
   });
 
-  app.get('/api/line/rich-menus', (_req, res) => {
+  app.get('/api/line/rich-menus', (req, res) => {
+    const status = getLineStatus();
+    const requestOrigin = `${req.protocol}://${req.get('host')}`;
+    const resolvedBaseUrl = status.baseUrl || requestOrigin;
     res.json({
-      specs: RICH_MENU_SPECS,
-      status: getLineStatus(),
+      specs: buildRichMenuSpecs(resolvedBaseUrl),
+      status: { ...status, baseUrl: resolvedBaseUrl },
     });
   });
 
@@ -1021,7 +1041,7 @@ async function startServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        hmr: false,
       },
       appType: 'spa',
     });
@@ -1034,8 +1054,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Bunberry Delivery server listening on http://localhost:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Bunberry Delivery server listening on http://${HOST}:${PORT}`);
   });
 }
 

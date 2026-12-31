@@ -27,8 +27,22 @@ const NAV_ITEMS: { id: AppTab; label: string }[] = [
   { id: 'orders', label: 'ประวัติออเดอร์' },
 ];
 
+function getInitialTab(): AppTab {
+  if (typeof window === 'undefined') return 'storefront';
+  const param = new URLSearchParams(window.location.search).get('tab');
+  if (param === 'storefront' || param === 'line' || param === 'merchant' || param === 'orders') {
+    return param;
+  }
+  return 'storefront';
+}
+
+function getInitialCartOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('cart') === '1';
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('storefront');
+  const [activeTab, setActiveTab] = useState<AppTab>(getInitialTab);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -46,7 +60,7 @@ export default function App() {
     baseUrl: '',
   });
 
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(getInitialCartOpen);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [activeQrOrder, setActiveQrOrder] = useState<Order | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -283,6 +297,12 @@ export default function App() {
                 onSyncBackend={loadBootstrap}
                 onSelectOrderQr={openQrByOrderId}
                 onMarkNotificationsRead={handleMarkNotificationsRead}
+                onOpenStorefront={() => setActiveTab('storefront')}
+                onOpenCart={() => {
+                  setActiveTab('storefront');
+                  setCartOpen(true);
+                }}
+                onOpenOrders={() => setActiveTab('orders')}
               />
             )}
 

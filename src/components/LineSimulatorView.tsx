@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Copy,
   Check,
+  ExternalLink,
   ImagePlus,
   RotateCcw,
   Send,
@@ -37,6 +38,9 @@ interface LineSimulatorViewProps {
   onSyncBackend: () => Promise<void>;
   onSelectOrderQr: (orderId: string) => void;
   onMarkNotificationsRead: () => Promise<void>;
+  onOpenStorefront: () => void;
+  onOpenCart: () => void;
+  onOpenOrders: () => void;
 }
 
 type ActiveRichMenu = 'role-select' | 'customer-menu' | 'merchant-menu';
@@ -47,12 +51,7 @@ const INITIAL_MESSAGES: LineSimMessage[] = [
     sender: 'bot',
     timestamp: Date.now(),
     kind: 'text',
-    text: 'ยินดีต้อนรับสู่ Bunberry Delivery\nเลือกบทบาทจาก Rich Menu ด้านล่างได้เลยครับ\n\n• ฉันเป็นลูกค้า: สั่งอาหาร ดูตะกร้า จ่ายด้วย PromptPay QR และดูประวัติออเดอร์\n• ฉันเป็นแม่ค้า: ลงทะเบียนร้านค้า เพิ่มเมนูประจำวัน/พิเศษ และดูออเดอร์วันนี้',
-    quickReply: [
-      { label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' },
-      { label: 'ตะกร้าของฉัน', actionType: 'message', text: 'ตะกร้าของฉัน' },
-      { label: 'ดูออเดอร์วันนี้', actionType: 'message', text: 'ดูออเดอร์วันนี้' },
-    ],
+    text: 'ยินดีต้อนรับสู่ Bunberry Delivery\nเลือกบทบาทจาก Rich Menu ด้านล่างได้เลยครับ\n\n• ฉันเป็นลูกค้า: กดเมนูด้านล่างเพื่อเปิดหน้าเว็บสั่งอาหาร ดูตะกร้า หรือประวัติออเดอร์ได้ทันที (ไม่ต้องพิมพ์ส่งข้อความ)\n• ฉันเป็นแม่ค้า: ลงทะเบียนร้านค้า เพิ่มเมนูประจำวัน/พิเศษ และดูออเดอร์วันนี้ผ่านแชทได้เหมือนเดิม',
   },
 ];
 
@@ -63,6 +62,9 @@ export function LineSimulatorView({
   onSyncBackend,
   onSelectOrderQr,
   onMarkNotificationsRead,
+  onOpenStorefront,
+  onOpenCart,
+  onOpenOrders,
 }: LineSimulatorViewProps) {
   const [messages, setMessages] = useState<LineSimMessage[]>(INITIAL_MESSAGES);
   const [richMenu, setRichMenu] = useState<ActiveRichMenu>('role-select');
@@ -647,25 +649,31 @@ export function LineSimulatorView({
                   <div className="grid grid-cols-2 divide-x divide-y divide-[#e4e6e1] bg-white">
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('สั่งอาหาร')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      onClick={onOpenStorefront}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      title="เปิดหน้าเว็บสั่งอาหาร"
                     >
+                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
                       <Utensils className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-xs font-medium text-[#171918]">สั่งอาหาร</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('ตะกร้าของฉัน')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      onClick={onOpenCart}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      title="เปิดตะกร้าสินค้าบนหน้าเว็บ"
                     >
+                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
                       <ShoppingCart className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-xs font-medium text-[#171918]">ตะกร้าของฉัน</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('ประวัติคำสั่งซื้อ')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      onClick={onOpenOrders}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      title="เปิดหน้าประวัติคำสั่งซื้อ"
                     >
+                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
                       <ClipboardList className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-xs font-medium text-[#171918]">ประวัติคำสั่งซื้อ</span>
                     </button>
@@ -716,9 +724,11 @@ export function LineSimulatorView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('สั่งอาหาร')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      onClick={onOpenStorefront}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      title="เปิดหน้าเว็บสั่งอาหาร"
                     >
+                      <ExternalLink className="w-2.5 h-2.5 text-[#5c635f] absolute top-1.5 right-2" />
                       <ShoppingBag className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-[11px] font-medium text-[#171918] text-center">สั่งอาหาร</span>
                     </button>
@@ -745,7 +755,7 @@ export function LineSimulatorView({
             ห้องแชทจำลอง LINE Bot &amp; Rich Menu
           </h2>
           <p className="text-sm text-[#5c635f] leading-relaxed">
-            ทำงานเชื่อมกับฐานข้อมูลจริงและตัวสร้าง PromptPay QR เดียวกับหน้าเว็บ ทุกเมนูที่แม่ค้าเพิ่มผ่านแชทจะไปโผล่หน้าร้านทันที และทุกออเดอร์จะส่งแจ้งเตือนเข้ากล่องข้อความร้านค้าด้านล่างนี้
+            ปุ่มฝั่งลูกค้าบน Rich Menu (สั่งอาหาร, ตะกร้าของฉัน, ประวัติคำสั่งซื้อ) ตั้งค่าเป็นแบบ <span className="font-mono text-[#171918]">uri</span> เพื่อเปิดหน้าเว็บสั่งอาหารโดยตรงโดยไม่ส่งข้อความผ่านแชท LINE ส่วนฝั่งแม่ค้ายังคงใช้งานผ่านแชทหรือหน้าเว็บได้ตามต้องการ
           </p>
         </div>
 

@@ -1,85 +1,51 @@
 import type { Cart, MenuItem, Order, Shop } from '../src/types.ts';
 
-function resolveLineImageUrl(rawUrl?: string | null, baseUrl = ''): string | undefined {
-  if (!rawUrl) return undefined;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return undefined;
-
-  const cleanBase = baseUrl.replace(/\/+$/, '');
-
-  // External Storage (Cloudinary / Supabase / S3 / etc.) — LINE requires https://
-  if (/^https:\/\//i.test(trimmed)) {
-    return trimmed;
-  }
-
-  // Temporary server uploads on Render — resolve against BASE_URL
-  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/api/qr/')) {
-    if (!cleanBase || !/^https:\/\//i.test(cleanBase)) return undefined;
-    return `${cleanBase}${trimmed}`;
-  }
-
-  if (trimmed.startsWith('api/uploads/') || trimmed.startsWith('api/qr/')) {
-    if (!cleanBase || !/^https:\/\//i.test(cleanBase)) return undefined;
-    return `${cleanBase}/${trimmed}`;
-  }
-
-  // Reject /src/assets/..., relative paths, http://, or invalid URLs to prevent blank hero boxes
-  return undefined;
+function absoluteImageUrl(baseUrl: string, url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (/^https?:\/\//i.test(url)) return url;
+  if (!baseUrl) return undefined;
+  return `${baseUrl.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-export function shopListFlex(shops: Shop[], baseUrl = '') {
+export function shopListFlex(shops: Shop[]) {
   return {
     type: 'flex' as const,
     altText: 'เลือกร้านค้า',
     contents: {
       type: 'carousel' as const,
-      contents: shops.map((shop) => {
-        const heroUrl = resolveLineImageUrl(shop.coverUrl, baseUrl);
-        return {
-          type: 'bubble' as const,
-          ...(heroUrl
-            ? {
-                hero: {
-                  type: 'image' as const,
-                  url: heroUrl,
-                  size: 'full' as const,
-                  aspectRatio: '20:13' as const,
-                  aspectMode: 'cover' as const,
-                },
-              }
-            : {}),
-          body: {
-            type: 'box' as const,
-            layout: 'vertical' as const,
-            contents: [
-              { type: 'text' as const, text: shop.name, weight: 'bold' as const, size: 'lg' as const },
-              {
-                type: 'text' as const,
-                text: shop.description || `PromptPay: ${shop.promptpayId}`,
-                size: 'xs' as const,
-                color: '#666666',
-                wrap: true,
+      contents: shops.map((shop) => ({
+        type: 'bubble' as const,
+        body: {
+          type: 'box' as const,
+          layout: 'vertical' as const,
+          contents: [
+            { type: 'text' as const, text: shop.name, weight: 'bold' as const, size: 'lg' as const },
+            {
+              type: 'text' as const,
+              text: shop.description || `PromptPay: ${shop.promptpayId}`,
+              size: 'xs' as const,
+              color: '#666666',
+              wrap: true,
+            },
+          ],
+        },
+        footer: {
+          type: 'box' as const,
+          layout: 'vertical' as const,
+          contents: [
+            {
+              type: 'button' as const,
+              style: 'primary' as const,
+              color: '#068448',
+              action: {
+                type: 'postback' as const,
+                label: 'เลือกร้านนี้',
+                data: `action=selectShop&shopId=${shop.shopId}`,
               },
-            ],
-          },
-          footer: {
-            type: 'box' as const,
-            layout: 'vertical' as const,
-            contents: [
-              {
-                type: 'button' as const,
-                style: 'primary' as const,
-                color: '#068448',
-                action: {
-                  type: 'postback' as const,
-                  label: 'เลือกร้านนี้',
-                  data: `action=selectShop&shopId=${shop.shopId}`,
-                },
-              },
-            ],
-          },
-        };
-      }),
+            },
+          ],
+        },
+      })),
     },
   };
 }
@@ -91,7 +57,7 @@ export function menuListFlex(items: MenuItem[], baseUrl = '') {
     contents: {
       type: 'carousel' as const,
       contents: items.map((item) => {
-        const heroUrl = resolveLineImageUrl(item.photoUrl, baseUrl);
+        const heroUrl = absoluteImageUrl(baseUrl, item.photoUrl);
         return {
           type: 'bubble' as const,
           ...(heroUrl
@@ -188,7 +154,7 @@ export function orderSummaryFlex(
   order: Pick<Order, 'orderId' | 'shopName' | 'items' | 'total' | 'qrUrl'>,
   baseUrl = ''
 ) {
-  const heroUrl = resolveLineImageUrl(order.qrUrl, baseUrl);
+  const heroUrl = absoluteImageUrl(baseUrl, order.qrUrl);
   const itemLines = order.items.map((i) => ({
     type: 'text' as const,
     text: `${i.name} x${i.qty} = ${i.price * i.qty} บาท`,
@@ -269,53 +235,71 @@ export function orderHistoryFlex(orders: Order[]) {
   };
 }
 
-export const RICH_MENU_SPECS = {
-  roleSelectMenu: {
-    size: { width: 2500, height: 843 },
-    selected: true,
-    name: 'role-select',
-    chatBarText: 'เลือกบทบาท',
-    areas: [
-      {
-        bounds: { x: 0, y: 0, width: 1250, height: 843 },
-        action: { type: 'postback', data: 'action=switchRole&role=merchant', displayText: 'ฉันเป็นแม่ค้า' },
-      },
-      {
-        bounds: { x: 1250, y: 0, width: 1250, height: 843 },
-        action: { type: 'postback', data: 'action=switchRole&role=customer', displayText: 'ฉันเป็นลูกค้า' },
-      },
-    ],
-  },
-  merchantMenu: {
-    size: { width: 2500, height: 1686 },
-    selected: false,
-    name: 'merchant-menu',
-    chatBarText: 'เมนูแม่ค้า',
-    areas: [
-      { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: { type: 'message', text: 'ลงทะเบียนร้านค้า' } },
-      { bounds: { x: 833, y: 0, width: 833, height: 843 }, action: { type: 'message', text: 'เพิ่มเมนูประจำวัน' } },
-      { bounds: { x: 1666, y: 0, width: 834, height: 843 }, action: { type: 'message', text: 'เพิ่มเมนูพิเศษ' } },
-      { bounds: { x: 0, y: 843, width: 833, height: 843 }, action: { type: 'message', text: 'ดูออเดอร์วันนี้' } },
-      { bounds: { x: 833, y: 843, width: 833, height: 843 }, action: { type: 'message', text: 'สั่งอาหาร' } },
-      {
-        bounds: { x: 1666, y: 843, width: 834, height: 843 },
-        action: { type: 'postback', data: 'action=switchRole&role=customer', displayText: 'สลับเป็นลูกค้า' },
-      },
-    ],
-  },
-  customerMenu: {
-    size: { width: 2500, height: 1686 },
-    selected: false,
-    name: 'customer-menu',
-    chatBarText: 'เมนูลูกค้า',
-    areas: [
-      { bounds: { x: 0, y: 0, width: 1250, height: 843 }, action: { type: 'message', text: 'สั่งอาหาร' } },
-      { bounds: { x: 1250, y: 0, width: 1250, height: 843 }, action: { type: 'message', text: 'ตะกร้าของฉัน' } },
-      { bounds: { x: 0, y: 843, width: 1250, height: 843 }, action: { type: 'message', text: 'ประวัติคำสั่งซื้อ' } },
-      {
-        bounds: { x: 1250, y: 843, width: 1250, height: 843 },
-        action: { type: 'postback', data: 'action=switchRole&role=merchant', displayText: 'สลับเป็นแม่ค้า' },
-      },
-    ],
-  },
-};
+export function buildRichMenuSpecs(baseUrl = '') {
+  const origin = (baseUrl || 'https://your-domain.com').replace(/\/$/, '');
+
+  return {
+    roleSelectMenu: {
+      size: { width: 2500, height: 843 },
+      selected: true,
+      name: 'role-select',
+      chatBarText: 'เลือกบทบาท',
+      areas: [
+        {
+          bounds: { x: 0, y: 0, width: 1250, height: 843 },
+          action: { type: 'postback', data: 'action=switchRole&role=merchant', displayText: 'ฉันเป็นแม่ค้า' },
+        },
+        {
+          bounds: { x: 1250, y: 0, width: 1250, height: 843 },
+          action: { type: 'postback', data: 'action=switchRole&role=customer', displayText: 'ฉันเป็นลูกค้า' },
+        },
+      ],
+    },
+    merchantMenu: {
+      size: { width: 2500, height: 1686 },
+      selected: false,
+      name: 'merchant-menu',
+      chatBarText: 'เมนูแม่ค้า',
+      areas: [
+        { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: { type: 'message', text: 'ลงทะเบียนร้านค้า' } },
+        { bounds: { x: 833, y: 0, width: 833, height: 843 }, action: { type: 'message', text: 'เพิ่มเมนูประจำวัน' } },
+        { bounds: { x: 1666, y: 0, width: 834, height: 843 }, action: { type: 'message', text: 'เพิ่มเมนูพิเศษ' } },
+        { bounds: { x: 0, y: 843, width: 833, height: 843 }, action: { type: 'message', text: 'ดูออเดอร์วันนี้' } },
+        {
+          bounds: { x: 833, y: 843, width: 833, height: 843 },
+          action: { type: 'uri', label: 'สั่งอาหาร', uri: `${origin}/?tab=storefront` },
+        },
+        {
+          bounds: { x: 1666, y: 843, width: 834, height: 843 },
+          action: { type: 'postback', data: 'action=switchRole&role=customer', displayText: 'สลับเป็นลูกค้า' },
+        },
+      ],
+    },
+    customerMenu: {
+      size: { width: 2500, height: 1686 },
+      selected: false,
+      name: 'customer-menu',
+      chatBarText: 'เมนูลูกค้า',
+      areas: [
+        {
+          bounds: { x: 0, y: 0, width: 1250, height: 843 },
+          action: { type: 'uri', label: 'สั่งอาหาร', uri: `${origin}/?tab=storefront` },
+        },
+        {
+          bounds: { x: 1250, y: 0, width: 1250, height: 843 },
+          action: { type: 'uri', label: 'ตะกร้าของฉัน', uri: `${origin}/?tab=storefront&cart=1` },
+        },
+        {
+          bounds: { x: 0, y: 843, width: 1250, height: 843 },
+          action: { type: 'uri', label: 'ประวัติคำสั่งซื้อ', uri: `${origin}/?tab=orders` },
+        },
+        {
+          bounds: { x: 1250, y: 843, width: 1250, height: 843 },
+          action: { type: 'postback', data: 'action=switchRole&role=merchant', displayText: 'สลับเป็นแม่ค้า' },
+        },
+      ],
+    },
+  };
+}
+
+export const RICH_MENU_SPECS = buildRichMenuSpecs();
