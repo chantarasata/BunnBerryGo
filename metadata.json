@@ -1,0 +1,6 @@
+{
+  "name": "Bunberry Delivery",
+  "description": "ระบบสั่งอาหารออนไลน์สำหรับลูกค้าและร้านค้า พร้อมสร้าง PromptPay QR อัตโนมัติ และโหมดจำลองแชท LINE Bot + Rich Menu ในตัว",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

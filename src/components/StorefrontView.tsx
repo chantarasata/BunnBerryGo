@@ -1,0 +1,305 @@
+import { useMemo, useState } from 'react';
+import { ArrowRight, Plus, Search } from 'lucide-react';
+import type { Cart, MenuItem, MenuType, Shop } from '../types';
+import { formatBaht, formatPromptPay, menuTypeLabel } from '../lib/format';
+import { FoodImage } from './FoodImage';
+
+const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
+
+interface StorefrontViewProps {
+  shops: Shop[];
+  menuItems: MenuItem[];
+  cart: Cart | null;
+  onAddToCart: (item: MenuItem, qty: number) => void;
+  onOpenLineChat: () => void;
+  onOpenMerchant: () => void;
+}
+
+export function StorefrontView({
+  shops,
+  menuItems,
+  cart,
+  onAddToCart,
+  onOpenLineChat,
+  onOpenMerchant,
+}: StorefrontViewProps) {
+  const [selectedShopId, setSelectedShopId] = useState<string>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | MenuType>('all');
+  const [query, setQuery] = useState('');
+
+  const shopMap = useMemo(() => {
+    const map = new Map<string, Shop>();
+    for (const s of shops) map.set(s.shopId, s);
+    return map;
+  }, [shops]);
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return menuItems.filter((item) => {
+      if (!item.available) return false;
+      if (selectedShopId !== 'all' && item.shopId !== selectedShopId) return false;
+      if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+      if (q) {
+        const shopName = shopMap.get(item.shopId)?.name.toLowerCase() || '';
+        return (
+          item.name.toLowerCase().includes(q) ||
+          (item.description || '').toLowerCase().includes(q) ||
+          shopName.includes(q)
+        );
+      }
+      return true;
+    });
+  }, [menuItems, selectedShopId, typeFilter, query, shopMap]);
+
+  const qtyInCart = (itemId: string) =>
+    cart?.items.find((i) => i.itemId === itemId)?.qty || 0;
+
+  return (
+    <div className="space-y-16">
+      {/* Split Editorial Hero */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch pt-2">
+        <div className="lg:col-span-5 flex flex-col justify-center space-y-6 py-4">
+          <p className="text-xs font-medium text-[#068448] tracking-wide">
+            สั่งอาหารชุมชน · รับเงินตรงผ่าน PromptPay
+          </p>
+          <h1
+            className="font-display font-semibold text-[#171918] leading-[1.15] tracking-tight"
+            style={{ fontSize: 'clamp(2rem, 3.6vw, 3rem)', textWrap: 'balance' }}
+          >
+            สั่งอาหารจากครัวใกล้บ้าน พร้อมสร้าง QR ชำระเงินอัตโนมัติ
+          </h1>
+          <p className="text-base text-[#5c635f] leading-relaxed max-w-[46ch]">
+            รองรับทั้งการสั่งผ่านหน้าเว็บและแชท LINE Bot พร้อม Rich Menu แยกโหมดลูกค้า–แม่ค้า แจ้งเตือนออเดอร์ถึงเจ้าของร้านทันทีที่ยืนยันคำสั่งซื้อ
+          </p>
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            <a
+              href="#menu-catalog"
+              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap"
+            >
+              <span>เลือกดูเมนูทั้งหมด</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+            <button
+              type="button"
+              onClick={onOpenLineChat}
+              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded-md hover:bg-[#f1f2ee] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span>ลองสั่งผ่านแชท LINE</span>
+            </button>
+          </div>
+          <div className="flex items-center gap-6 pt-3 border-t border-[#e4e6e1] text-xs text-[#5c635f]">
+            <div>
+              <span className="font-mono font-semibold text-[#171918] text-base tabular-nums mr-1.5">
+                {shops.length}
+              </span>
+              ร้านค้าในระบบ
+            </div>
+            <div>
+              <span className="font-mono font-semibold text-[#171918] text-base tabular-nums mr-1.5">
+                {menuItems.filter((m) => m.available).length}
+              </span>
+              เมนูพร้อมสั่ง
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 min-h-[280px] lg:min-h-[420px] rounded-lg overflow-hidden bg-[#f1f2ee]">
+          <FoodImage
+            src={HERO_IMAGE}
+            alt="ชุดอาหารไทยโฮมเมดจากร้านค้าใน Bunberry Delivery"
+            className="w-full h-full lg:h-full object-cover"
+          />
+        </div>
+      </section>
+
+      {/* Catalog Section */}
+      <section id="menu-catalog" className="space-y-8 scroll-mt-24">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#e4e6e1] pb-5">
+          <div>
+            <h2 className="text-2xl font-semibold text-[#171918]">เมนูอาหารวันนี้</h2>
+            <p className="text-sm text-[#5c635f] mt-1">
+              เลือกร้านค้าหรือกรองระหว่างเมนูประจำวันและเมนูพิเศษ
+            </p>
+          </div>
+
+          <div className="relative w-full md:w-72">
+            <Search className="w-4 h-4 text-[#5c635f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="ค้นหาชื่อเมนูหรือร้านค้า..."
+              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-[#e4e6e1] rounded-md text-[#171918] placeholder:text-[#8b928d] focus:outline-none focus:border-[#068448]"
+            />
+          </div>
+        </div>
+
+        {/* Interactive Filter Controls */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
+            <button
+              type="button"
+              onClick={() => setSelectedShopId('all')}
+              className={`px-3.5 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                selectedShopId === 'all'
+                  ? 'bg-[#171918] text-white'
+                  : 'bg-white border border-[#e4e6e1] text-[#5c635f] hover:text-[#171918]'
+              }`}
+            >
+              ทุกร้านค้า ({shops.length})
+            </button>
+            {shops.map((shop) => (
+              <button
+                key={shop.shopId}
+                type="button"
+                onClick={() => setSelectedShopId(shop.shopId)}
+                className={`px-3.5 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  selectedShopId === shop.shopId
+                    ? 'bg-[#171918] text-white'
+                    : 'bg-white border border-[#e4e6e1] text-[#5c635f] hover:text-[#171918]'
+                }`}
+              >
+                {shop.name}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-[#f1f2ee] rounded-md self-start sm:self-auto shrink-0">
+            {(
+              [
+                { id: 'all', label: 'ทั้งหมด' },
+                { id: 'daily', label: 'เมนูประจำวัน' },
+                { id: 'special', label: 'เมนูพิเศษ' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setTypeFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  typeFilter === tab.id
+                    ? 'bg-white text-[#171918] shadow-sm'
+                    : 'text-[#5c635f] hover:text-[#171918]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Selected Shop Info Strip */}
+        {selectedShopId !== 'all' && shopMap.get(selectedShopId) && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 px-4 bg-[#f1f2ee] rounded-md text-sm">
+            <div>
+              <span className="font-semibold text-[#171918]">
+                {shopMap.get(selectedShopId)!.name}
+              </span>
+              {shopMap.get(selectedShopId)!.description && (
+                <span className="text-[#5c635f] ml-2">
+                  · {shopMap.get(selectedShopId)!.description}
+                </span>
+              )}
+            </div>
+            <span className="text-xs font-mono text-[#5c635f] whitespace-nowrap">
+              PromptPay: {formatPromptPay(shopMap.get(selectedShopId)!.promptpayId)}
+            </span>
+          </div>
+        )}
+
+        {/* 3-Column Uniform Menu Grid */}
+        {filteredItems.length === 0 ? (
+          <div className="py-16 text-center bg-white border border-[#e4e6e1] rounded-lg">
+            <p className="text-base font-medium text-[#171918]">ไม่พบเมนูที่ตรงกับเงื่อนไข</p>
+            <p className="text-sm text-[#5c635f] mt-1">ลองเปลี่ยนร้านค้า ล้างคำค้นหา หรือเพิ่มเมนูใหม่ในหน้าร้านค้า</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredItems.map((item) => {
+              const shop = shopMap.get(item.shopId);
+              const inCartQty = qtyInCart(item.itemId);
+
+              return (
+                <article
+                  key={item.itemId}
+                  className="group bg-white border border-[#e4e6e1] rounded-lg overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
+                >
+                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#f1f2ee]">
+                    <FoodImage
+                      src={item.photoUrl}
+                      alt={item.name}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <div className="p-5 flex-1 flex flex-col">
+                    <div className="flex items-center gap-1.5 text-xs text-[#5c635f] mb-1.5">
+                      <span className="truncate">{shop?.name || 'ร้านค้า'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className={item.type === 'special' ? 'text-[#068448] font-medium shrink-0' : 'shrink-0'}>
+                        {menuTypeLabel(item.type)}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-semibold text-[#171918] leading-snug">
+                      {item.name}
+                    </h3>
+                    {item.description && (
+                      <p className="text-sm text-[#5c635f] mt-1.5 line-clamp-2 leading-relaxed">
+                        {item.description}
+                      </p>
+                    )}
+
+                    <div className="mt-auto pt-4 flex items-center justify-between gap-3">
+                      <span className="font-mono text-base font-semibold text-[#171918] tabular-nums">
+                        {formatBaht(item.price)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onAddToCart(item, 1)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{inCartQty > 0 ? `เพิ่มอีก (${inCartQty})` : 'ใส่ตะกร้า'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* How It Works — 3 Quiet Editorial Steps */}
+      <section className="border-t border-[#e4e6e1] pt-12 pb-4 grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div>
+          <p className="text-xs font-mono text-[#068448] mb-2">01</p>
+          <h3 className="text-base font-semibold text-[#171918]">เลือกร้านค้าและเมนูอาหาร</h3>
+          <p className="text-sm text-[#5c635f] mt-1.5 leading-relaxed">
+            ลูกค้าเลือกสั่งได้ทั้งผ่านหน้าเว็บนี้ หรือกด Rich Menu ในห้องแชท LINE Bot ที่ซิงค์ฐานข้อมูลเดียวกัน
+          </p>
+        </div>
+        <div>
+          <p className="text-xs font-mono text-[#068448] mb-2">02</p>
+          <h3 className="text-base font-semibold text-[#171918]">สร้าง PromptPay QR ทันที</h3>
+          <p className="text-sm text-[#5c635f] mt-1.5 leading-relaxed">
+            เมื่อยืนยันคำสั่งซื้อ ระบบจะสร้าง EMVCo QR Code ตามยอดเงินจริงผูกกับเบอร์หรือเลขบัตร PromptPay ของร้านนั้น
+          </p>
+        </div>
+        <div>
+          <p className="text-xs font-mono text-[#068448] mb-2">03</p>
+          <h3 className="text-base font-semibold text-[#171918]">แจ้งเตือนแม่ค้าอัตโนมัติ</h3>
+          <p className="text-sm text-[#5c635f] mt-1.5 leading-relaxed">
+            ส่งแจ้งเตือนออเดอร์ไปยังเจ้าของร้านทันที พร้อมสรุปยอดขายวันนี้{' '}
+            <button
+              type="button"
+              onClick={onOpenMerchant}
+              className="text-[#068448] underline underline-offset-2 hover:text-[#056b3a] cursor-pointer"
+            >
+              เปิดหน้าจัดการร้านค้า
+            </button>
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

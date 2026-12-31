@@ -1,0 +1,146 @@
+export type UserRole = 'customer' | 'merchant';
+
+export type MenuType = 'daily' | 'special';
+
+export type OrderStatus = 'pending_payment' | 'paid' | 'preparing' | 'completed';
+
+export interface Shop {
+  shopId: string;
+  name: string;
+  description?: string;
+  ownerUserId: string;
+  promptpayId: string;
+  coverUrl?: string | null;
+  createdAt: number;
+}
+
+export interface MenuItem {
+  itemId: string;
+  shopId: string;
+  name: string;
+  description?: string;
+  price: number;
+  photoUrl: string | null;
+  type: MenuType;
+  available: boolean;
+  createdAt: number;
+}
+
+export interface CartItem {
+  itemId: string;
+  shopId: string;
+  name: string;
+  price: number;
+  photoUrl: string | null;
+  type: MenuType;
+  qty: number;
+}
+
+export interface Cart {
+  shopId: string;
+  items: CartItem[];
+}
+
+export interface Order {
+  orderId: string;
+  shopId: string;
+  shopName: string;
+  customerUserId: string;
+  items: CartItem[];
+  total: number;
+  promptpayId: string;
+  qrUrl: string;
+  qrDataUrl?: string;
+  note?: string;
+  status: OrderStatus;
+  createdAt: number;
+}
+
+export interface MerchantNotification {
+  id: string;
+  shopId: string;
+  ownerUserId: string;
+  orderId: string;
+  message: string;
+  total: number;
+  read: boolean;
+  createdAt: number;
+}
+
+export interface UserState {
+  role: UserRole;
+  step: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface LineQuickReplyItem {
+  label: string;
+  actionType: 'postback' | 'message';
+  data?: string;
+  text?: string;
+}
+
+export interface FlexShopCard {
+  shopId: string;
+  name: string;
+  description?: string;
+  promptpayId: string;
+  coverUrl?: string | null;
+  menuCount: number;
+}
+
+export interface FlexMenuCard {
+  itemId: string;
+  shopId: string;
+  name: string;
+  price: number;
+  type: MenuType;
+  photoUrl: string | null;
+}
+
+export interface LineSimMessage {
+  id: string;
+  sender: 'bot' | 'user' | 'system';
+  roleContext?: UserRole;
+  timestamp: number;
+  kind: 'text' | 'shop_carousel' | 'menu_carousel' | 'cart_card' | 'order_summary' | 'order_history' | 'image';
+  text?: string;
+  imageUrl?: string;
+  shops?: FlexShopCard[];
+  menuItems?: FlexMenuCard[];
+  cart?: {
+    shopName: string;
+    items: CartItem[];
+    total: number;
+  };
+  orderSummary?: {
+    orderId: string;
+    shopName: string;
+    promptpayId: string;
+    items: CartItem[];
+    total: number;
+    qrUrl: string;
+    qrDataUrl?: string;
+  };
+  orderHistory?: Order[];
+  quickReply?: LineQuickReplyItem[];
+}
+
+export interface LineStatus {
+  configured: boolean;
+  hasAccessToken: boolean;
+  hasChannelSecret: boolean;
+  webhookPath: string;
+  baseUrl: string;
+}
+
+export interface BootstrapPayload {
+  userId: string;
+  shops: Shop[];
+  menuItems: MenuItem[];
+  cart: Cart | null;
+  orders: Order[];
+  notifications: MerchantNotification[];
+  userState: UserState;
+  lineStatus: LineStatus;
+}

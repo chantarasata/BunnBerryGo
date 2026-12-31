@@ -1,0 +1,144 @@
+{
+  "shops": {
+    "shop01": {
+      "shopId": "shop01",
+      "name": "ครัวคุณยายบ้านสวน",
+      "description": "อาหารตามสั่งและแกงไทยสูตรบ้านสวน ปรุงสดใหม่ทุกกล่อง",
+      "ownerUserId": "demo-user",
+      "promptpayId": "0812345678",
+      "coverUrl": "/src/assets/images/menu_kaprao_moo_1798698765728.jpg",
+      "createdAt": 1798439791244
+    },
+    "shop02": {
+      "shopId": "shop02",
+      "name": "บ้านผัดไทย & ชาเย็น",
+      "description": "ผัดไทยเส้นเหนียวนุ่มกุ้งสดย่าง พร้อมชาไทยสูตรเข้มข้น",
+      "ownerUserId": "merchant-02",
+      "promptpayId": "0898765432",
+      "coverUrl": "/src/assets/images/menu_pad_thai_1798698765773.jpg",
+      "createdAt": 1798526191244
+    }
+  },
+  "menuItems": {
+    "m001": {
+      "itemId": "m001",
+      "shopId": "shop01",
+      "name": "ข้าวกะเพราหมูสับไข่ดาว",
+      "description": "หมูสับผัดพริกขี้หนูใบกะเพราหอม เสิร์ฟพร้อมข้าวหอมมะลิและไข่ดาวกรอบ",
+      "price": 65,
+      "photoUrl": "/src/assets/images/menu_kaprao_moo_1798698765728.jpg",
+      "type": "daily",
+      "available": true,
+      "createdAt": 1798439791244
+    },
+    "m002": {
+      "itemId": "m002",
+      "shopId": "shop01",
+      "name": "แกงเขียวหวานไก่ + ข้าวสวย",
+      "description": "พริกแกงตำเองกะทิคั้นสด มะเขือเปราะและใบโหระพาหอมกรุ่น",
+      "price": 75,
+      "photoUrl": "/src/assets/images/menu_green_curry_1798698766780.jpg",
+      "type": "daily",
+      "available": true,
+      "createdAt": 1798439792244
+    },
+    "m003": {
+      "itemId": "m003",
+      "shopId": "shop01",
+      "name": "ข้าวซอยไก่เชียงใหม่",
+      "description": "เมนูพิเศษประจำวัน น่องไก่ตุ๋นนุ่มในน้ำแกงกะทิเข้มข้น โรยหมี่กรอบ",
+      "price": 89,
+      "photoUrl": "/src/assets/images/menu_khao_soi_1798698765102.jpg",
+      "type": "special",
+      "available": true,
+      "createdAt": 1798526196244
+    },
+    "m004": {
+      "itemId": "m004",
+      "shopId": "shop02",
+      "name": "ผัดไทยกุ้งสดย่าง",
+      "description": "เส้นจันท์ผัดซอสมะขามเปียก กุ้งแม่น้ำย่างหอม เต้าหู้ทอดและถั่วคั่วใหม่",
+      "price": 85,
+      "photoUrl": "/src/assets/images/menu_pad_thai_1798698765773.jpg",
+      "type": "daily",
+      "available": true,
+      "createdAt": 1798526191244
+    },
+    "m005": {
+      "itemId": "m005",
+      "shopId": "shop02",
+      "name": "ชาไทยเย็นสูตรเข้มข้น",
+      "description": "ชาใต้เบลนด์พิเศษชงสดแก้วต่อแก้ว หอมมันกำลังดี หวานน้อยได้",
+      "price": 45,
+      "photoUrl": "/src/assets/images/menu_thai_tea_1798698766313.jpg",
+      "type": "daily",
+      "available": true,
+      "createdAt": 1798526193244
+    },
+    "m006": {
+      "itemId": "m006",
+      "shopId": "shop02",
+      "name": "ผัดไทยห่อไข่กุ้งคู่พิเศษ",
+      "description": "เมนูพิเศษวันเสาร์-อาทิตย์ เพิ่มกุ้งย่างสองตัวห่อไข่บางหอม",
+      "price": 115,
+      "photoUrl": "/src/assets/images/menu_pad_thai_1798698765773.jpg",
+      "type": "special",
+      "available": true,
+      "createdAt": 1798612591244
+    }
+  },
+  "userState": {
+    "demo-user": {
+      "role": "customer",
+      "step": "SELECT_SHOP",
+      "data": {}
+    }
+  },
+  "carts": {},
+  "orders": {
+    "BN8421K9": {
+      "orderId": "BN8421K9",
+      "shopId": "shop01",
+      "shopName": "ครัวคุณยายบ้านสวน",
+      "customerUserId": "demo-user",
+      "items": [
+        {
+          "itemId": "m001",
+          "shopId": "shop01",
+          "name": "ข้าวกะเพราหมูสับไข่ดาว",
+          "price": 65,
+          "photoUrl": "/src/assets/images/menu_kaprao_moo_1798698765728.jpg",
+          "type": "daily",
+          "qty": 2
+        },
+        {
+          "itemId": "m003",
+          "shopId": "shop01",
+          "name": "ข้าวซอยไก่เชียงใหม่",
+          "price": 89,
+          "photoUrl": "/src/assets/images/menu_khao_soi_1798698765102.jpg",
+          "type": "special",
+          "qty": 1
+        }
+      ],
+      "total": 219,
+      "promptpayId": "0812345678",
+      "qrUrl": "/api/qr/BN8421K9.png",
+      "note": "เผ็ดน้อย 1 กล่อง ไม่ใส่ผักชี",
+      "status": "preparing",
+      "createdAt": 1798696891244
+    }
+  },
+  "notifications": [
+    {
+      "id": "notif-seed-1",
+      "shopId": "shop01",
+      "ownerUserId": "demo-user",
+      "orderId": "BN8421K9",
+      "message": "มีออเดอร์ใหม่ #BN8421K9 ร้าน ครัวคุณยายบ้านสวน รวม 219 บาท",
+      "total": 219,
+      "read": false,
+      "createdAt": 1798696891244
+    }
+  ]
+}

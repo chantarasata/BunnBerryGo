@@ -1,0 +1,817 @@
+import { useMemo, useRef, useState } from 'react';
+import { ImagePlus, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
+import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
+import { api } from '../lib/api';
+import {
+  formatBaht,
+  formatPromptPay,
+  formatThaiDateTime,
+  isToday,
+  menuTypeLabel,
+  orderStatusMeta,
+} from '../lib/format';
+import { FoodImage } from './FoodImage';
+
+interface MerchantViewProps {
+  shops: Shop[];
+  menuItems: MenuItem[];
+  orders: Order[];
+  onRefresh: () => Promise<void>;
+  onOpenQr: (order: Order) => void;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+}
+
+type MerchantTab = 'orders' | 'menu' | 'shop';
+
+export function MerchantView({
+  shops,
+  menuItems,
+  orders,
+  onRefresh,
+  onOpenQr,
+  onUpdateOrderStatus,
+}: MerchantViewProps) {
+  const [activeShopId, setActiveShopId] = useState<string>(shops[0]?.shopId || '');
+  const [tab, setTab] = useState<MerchantTab>('orders');
+  const [orderScope, setOrderScope] = useState<'today' | 'all'>('today');
+
+  // Shop creation modal state
+  const [showNewShop, setShowNewShop] = useState(false);
+  const [newShopName, setNewShopName] = useState('');
+  const [newShopPromptPay, setNewShopPromptPay] = useState('');
+  const [newShopDesc, setNewShopDesc] = useState('');
+  const [shopFormError, setShopFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Edit active shop state
+  const currentShop = shops.find((s) => s.shopId === activeShopId) || shops[0];
+  const [editShopName, setEditShopName] = useState('');
+  const [editShopPromptPay, setEditShopPromptPay] = useState('');
+  const [editShopDesc, setEditShopDesc] = useState('');
+  const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
+
+  // Menu form state
+  const [showMenuModal, setShowMenuModal] = useState(false);
+  const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
+  const [itemName, setItemName] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemType, setItemType] = useState<MenuType>('daily');
+  const [itemDesc, setItemDesc] = useState('');
+  const [itemPhotoUrl, setItemPhotoUrl] = useState<string | null>(null);
+  const [itemError, setItemError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const shopMenu = useMemo(
+    () => (currentShop ? menuItems.filter((m) => m.shopId === currentShop.shopId) : []),
+    [menuItems, currentShop]
+  );
+
+  const shopOrders = useMemo(
+    () => (currentShop ? orders.filter((o) => o.shopId === currentShop.shopId) : []),
+    [orders, currentShop]
+  );
+
+  const todayOrders = useMemo(
+    () => shopOrders.filter((o) => isToday(o.createdAt)),
+    [shopOrders]
+  );
+
+  const visibleOrders = orderScope === 'today' ? todayOrders : shopOrders;
+  const todayRevenue = todayOrders.reduce((sum, o) => sum + o.total, 0);
+
+  function openEditShopTab() {
+    if (currentShop) {
+      setEditShopName(currentShop.name);
+      setEditShopPromptPay(currentShop.promptpayId);
+      setEditShopDesc(currentShop.description || '');
+      setEditShopMsg(null);
+    }
+    setTab('shop');
+  }
+
+  function openAddMenu(presetType: MenuType) {
+    setEditingItem(null);
+    setItemName('');
+    setItemPrice('');
+    setItemType(presetType);
+    setItemDesc('');
+    setItemPhotoUrl(null);
+    setItemError(null);
+    setShowMenuModal(true);
+  }
+
+  function openEditMenu(item: MenuItem) {
+    setEditingItem(item);
+    setItemName(item.name);
+    setItemPrice(String(item.price));
+    setItemType(item.type);
+    setItemDesc(item.description || '');
+    setItemPhotoUrl(item.photoUrl);
+    setItemError(null);
+    setShowMenuModal(true);
+  }
+
+  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setUploading(true);
+    setItemError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('อ่านไฟล์รูปไม่สำเร็จ'));
+        reader.readAsDataURL(file);
+      });
+      const { url } = await api.uploadImage(dataUrl);
+      setItemPhotoUrl(url);
+    } catch (err) {
+      setItemError(err instanceof Error ? err.message : 'อัปโหลดรูปไม่สำเร็จ');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleSaveMenu(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentShop) return;
+    setItemError(null);
+    const price = parseFloat(itemPrice);
+    if (!itemName.trim()) {
+      setItemError('กรุณากรอกชื่อเมนู');
+      return;
+    }
+    if (isNaN(price) || price <= 0) {
+      setItemError('กรุณากรอกราคาเป็นตัวเลขมากกว่า 0');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editingItem) {
+        await api.updateMenuItem(editingItem.itemId, {
+          name: itemName.trim(),
+          price,
+          type: itemType,
+          description: itemDesc.trim(),
+          photoUrl: itemPhotoUrl,
+        });
+      } else {
+        await api.createMenuItem({
+          shopId: currentShop.shopId,
+          name: itemName.trim(),
+          price,
+          type: itemType,
+          description: itemDesc.trim(),
+          photoUrl: itemPhotoUrl,
+        });
+      }
+      await onRefresh();
+      setShowMenuModal(false);
+    } catch (err) {
+      setItemError(err instanceof Error ? err.message : 'บันทึกเมนูไม่สำเร็จ');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCreateShop(e: React.FormEvent) {
+    e.preventDefault();
+    setShopFormError(null);
+    setSaving(true);
+    try {
+      const created = await api.createShop({
+        name: newShopName,
+        promptpayId: newShopPromptPay,
+        description: newShopDesc,
+      });
+      await onRefresh();
+      setActiveShopId(created.shopId);
+      setNewShopName('');
+      setNewShopPromptPay('');
+      setNewShopDesc('');
+      setShowNewShop(false);
+      setTab('menu');
+    } catch (err) {
+      setShopFormError(err instanceof Error ? err.message : 'ลงทะเบียนร้านค้าไม่สำเร็จ');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUpdateShop(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentShop) return;
+    setEditShopMsg(null);
+    setSaving(true);
+    try {
+      await api.updateShop(currentShop.shopId, {
+        name: editShopName,
+        promptpayId: editShopPromptPay,
+        description: editShopDesc,
+      });
+      await onRefresh();
+      setEditShopMsg('บันทึกข้อมูลร้านและ PromptPay เรียบร้อยแล้ว');
+    } catch (err) {
+      setEditShopMsg(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* Header & Shop Selector */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#e4e6e1] pb-5">
+        <div>
+          <h1 className="text-2xl font-semibold text-[#171918]">จัดการร้านค้า &amp; ออเดอร์</h1>
+          <p className="text-sm text-[#5c635f] mt-1">
+            ลงทะเบียนร้าน ผูก PromptPay เพิ่มเมนูประจำวัน/พิเศษ และอัปเดตสถานะออเดอร์
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {shops.length > 0 && (
+            <select
+              value={currentShop?.shopId || ''}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setActiveShopId(nextId);
+                const nextShop = shops.find((s) => s.shopId === nextId);
+                if (nextShop) {
+                  setEditShopName(nextShop.name);
+                  setEditShopPromptPay(nextShop.promptpayId);
+                  setEditShopDesc(nextShop.description || '');
+                }
+              }}
+              aria-label="เลือกร้านค้า"
+              className="bg-white border border-[#e4e6e1] rounded-md px-3 py-2 text-sm text-[#171918] focus:outline-none focus:border-[#068448]"
+            >
+              {shops.map((s) => (
+                <option key={s.shopId} value={s.shopId}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShopFormError(null);
+              setShowNewShop(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>ลงทะเบียนร้านใหม่</span>
+          </button>
+        </div>
+      </div>
+
+      {!currentShop ? (
+        <div className="py-16 text-center bg-white border border-[#e4e6e1] rounded-lg space-y-3">
+          <Store className="w-10 h-10 text-[#9aa29d] mx-auto" strokeWidth={1.5} />
+          <p className="text-base font-medium text-[#171918]">ยังไม่มีร้านค้าในระบบ</p>
+          <button
+            type="button"
+            onClick={() => setShowNewShop(true)}
+            className="px-5 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] cursor-pointer"
+          >
+            ลงทะเบียนร้านค้าแรกของคุณ
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* 4-Column Unboxed Hairline KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 py-5 px-6 bg-white border border-[#e4e6e1] rounded-lg">
+            <div>
+              <p className="text-xs text-[#5c635f]">ออเดอร์วันนี้</p>
+              <p className="font-mono text-2xl font-semibold text-[#171918] tabular-nums mt-1">
+                {todayOrders.length}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-[#5c635f]">ยอดขายวันนี้</p>
+              <p className="font-mono text-2xl font-semibold text-[#068448] tabular-nums mt-1">
+                {formatBaht(todayRevenue)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-[#5c635f]">เมนูที่เปิดขาย</p>
+              <p className="font-mono text-2xl font-semibold text-[#171918] tabular-nums mt-1">
+                {shopMenu.filter((m) => m.available).length}
+                <span className="text-sm font-normal text-[#5c635f] ml-1">/ {shopMenu.length}</span>
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-[#5c635f]">PromptPay รับเงิน</p>
+              <p className="font-mono text-base font-semibold text-[#171918] mt-2 truncate">
+                {formatPromptPay(currentShop.promptpayId)}
+              </p>
+            </div>
+          </div>
+
+          {/* Segmented Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-1 p-1 bg-[#f1f2ee] rounded-md">
+              <button
+                type="button"
+                onClick={() => setTab('orders')}
+                className={`px-4 py-1.5 text-sm font-medium rounded whitespace-nowrap transition-colors cursor-pointer ${
+                  tab === 'orders'
+                    ? 'bg-white text-[#171918] shadow-sm'
+                    : 'text-[#5c635f] hover:text-[#171918]'
+                }`}
+              >
+                ออเดอร์วันนี้
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('menu')}
+                className={`px-4 py-1.5 text-sm font-medium rounded whitespace-nowrap transition-colors cursor-pointer ${
+                  tab === 'menu'
+                    ? 'bg-white text-[#171918] shadow-sm'
+                    : 'text-[#5c635f] hover:text-[#171918]'
+                }`}
+              >
+                จัดการเมนู ({shopMenu.length})
+              </button>
+              <button
+                type="button"
+                onClick={openEditShopTab}
+                className={`px-4 py-1.5 text-sm font-medium rounded whitespace-nowrap transition-colors cursor-pointer ${
+                  tab === 'shop'
+                    ? 'bg-white text-[#171918] shadow-sm'
+                    : 'text-[#5c635f] hover:text-[#171918]'
+                }`}
+              >
+                ข้อมูลร้าน &amp; PromptPay
+              </button>
+            </div>
+
+            {tab === 'orders' && (
+              <div className="flex items-center gap-1 p-1 bg-[#f1f2ee] rounded-md text-xs">
+                <button
+                  type="button"
+                  onClick={() => setOrderScope('today')}
+                  className={`px-3 py-1 rounded font-medium cursor-pointer ${
+                    orderScope === 'today' ? 'bg-white text-[#171918] shadow-sm' : 'text-[#5c635f]'
+                  }`}
+                >
+                  วันนี้ ({todayOrders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrderScope('all')}
+                  className={`px-3 py-1 rounded font-medium cursor-pointer ${
+                    orderScope === 'all' ? 'bg-white text-[#171918] shadow-sm' : 'text-[#5c635f]'
+                  }`}
+                >
+                  ทั้งหมด ({shopOrders.length})
+                </button>
+              </div>
+            )}
+
+            {tab === 'menu' && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openAddMenu('daily')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>เพิ่มเมนูประจำวัน</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAddMenu('special')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded-md hover:bg-[#f1f2ee] whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>เพิ่มเมนูพิเศษ</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Tab 1: Orders Table */}
+          {tab === 'orders' && (
+            <div className="bg-white border border-[#e4e6e1] rounded-lg overflow-hidden">
+              {visibleOrders.length === 0 ? (
+                <div className="py-14 text-center">
+                  <p className="text-base font-medium text-[#171918]">
+                    {orderScope === 'today' ? 'วันนี้ยังไม่มีออเดอร์เข้ามา' : 'ยังไม่มีประวัติออเดอร์'}
+                  </p>
+                  <p className="text-sm text-[#5c635f] mt-1">
+                    เมื่อลูกค้าสั่งอาหารและสร้าง PromptPay QR รายการจะแสดงที่นี่ทันที
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left border-collapse">
+                    <thead className="bg-[#f8f8f6] border-b border-[#e4e6e1] text-xs text-[#5c635f]">
+                      <tr>
+                        <th className="py-3 px-4 font-medium">รหัสออเดอร์</th>
+                        <th className="py-3 px-4 font-medium">รายการอาหาร</th>
+                        <th className="py-3 px-4 font-medium text-right">ยอดรวม</th>
+                        <th className="py-3 px-4 font-medium">สถานะ</th>
+                        <th className="py-3 px-4 font-medium text-right">จัดการ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#e4e6e1]">
+                      {visibleOrders.map((order) => {
+                        const meta = orderStatusMeta(order.status);
+                        return (
+                          <tr key={order.orderId} className="hover:bg-[#f8f8f6]/70">
+                            <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                              <p className="font-mono font-semibold text-[#171918]">#{order.orderId}</p>
+                              <p className="text-xs text-[#5c635f] mt-0.5">{formatThaiDateTime(order.createdAt)}</p>
+                            </td>
+                            <td className="py-3.5 px-4 align-top">
+                              <ul className="space-y-0.5">
+                                {order.items.map((item) => (
+                                  <li key={`${order.orderId}-${item.itemId}`} className="text-[#171918]">
+                                    {item.name} <span className="text-[#5c635f]">x{item.qty}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                              {order.note && (
+                                <p className="text-xs text-[#5c635f] mt-1">หมายเหตุ: {order.note}</p>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 align-top text-right font-mono font-semibold text-[#171918] tabular-nums whitespace-nowrap">
+                              {formatBaht(order.total)}
+                            </td>
+                            <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                              <span className={`text-xs font-medium ${meta.textClass}`}>{meta.label}</span>
+                            </td>
+                            <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenQr(order)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#171918] border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] cursor-pointer"
+                                >
+                                  <QrCode className="w-3.5 h-3.5" />
+                                  <span>QR</span>
+                                </button>
+                                {meta.next && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void onUpdateOrderStatus(order.orderId, meta.next!)}
+                                    className="px-3 py-1.5 text-xs font-medium text-white bg-[#068448] rounded hover:bg-[#056b3a] cursor-pointer"
+                                  >
+                                    {meta.nextLabel}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 2: Menu Management */}
+          {tab === 'menu' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {shopMenu.length === 0 ? (
+                <div className="col-span-full py-14 text-center bg-white border border-[#e4e6e1] rounded-lg">
+                  <p className="text-base font-medium text-[#171918]">ร้านนี้ยังไม่มีเมนู</p>
+                  <button
+                    type="button"
+                    onClick={() => openAddMenu('daily')}
+                    className="mt-4 px-4 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] cursor-pointer"
+                  >
+                    เพิ่มเมนูแรกของร้าน
+                  </button>
+                </div>
+              ) : (
+                shopMenu.map((item) => (
+                  <div
+                    key={item.itemId}
+                    className={`bg-white border border-[#e4e6e1] rounded-lg overflow-hidden flex flex-col ${
+                      !item.available ? 'opacity-65' : ''
+                    }`}
+                  >
+                    <div className="aspect-[4/3] w-full bg-[#f1f2ee] overflow-hidden">
+                      <FoodImage src={item.photoUrl} alt={item.name} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="p-4 flex-1 flex flex-col">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#5c635f] mb-1">
+                        <span>{menuTypeLabel(item.type)}</span>
+                        <span>{item.available ? 'เปิดขาย' : 'หมดชั่วคราว'}</span>
+                      </div>
+                      <h3 className="text-sm font-semibold text-[#171918]">{item.name}</h3>
+                      <p className="font-mono text-sm font-semibold text-[#171918] tabular-nums mt-1">
+                        {formatBaht(item.price)}
+                      </p>
+                      <div className="mt-auto pt-4 flex items-center justify-between gap-2 border-t border-[#e4e6e1]">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.updateMenuItem(item.itemId, { available: !item.available });
+                            await onRefresh();
+                          }}
+                          className="text-xs font-medium text-[#068448] hover:underline cursor-pointer"
+                        >
+                          {item.available ? 'ตั้งเป็นหมด' : 'เปิดขาย'}
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditMenu(item)}
+                            className="p-1.5 text-[#5c635f] hover:text-[#171918] hover:bg-[#f1f2ee] rounded cursor-pointer"
+                            aria-label={`แก้ไข ${item.name}`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.deleteMenuItem(item.itemId);
+                              await onRefresh();
+                            }}
+                            className="p-1.5 text-[#5c635f] hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                            aria-label={`ลบ ${item.name}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* Tab 3: Edit Shop & PromptPay */}
+          {tab === 'shop' && (
+            <form
+              onSubmit={handleUpdateShop}
+              className="max-w-xl bg-white border border-[#e4e6e1] rounded-lg p-6 space-y-5"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-[#171918]">ตั้งค่าร้านค้าและ PromptPay</h2>
+                <p className="text-xs text-[#5c635f] mt-0.5">
+                  ข้อมูลนี้ใช้สร้าง PromptPay QR Code อัตโนมัติทุกครั้งที่ลูกค้าสั่งซื้อ
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#171918]">ชื่อร้านค้า</label>
+                <input
+                  type="text"
+                  value={editShopName}
+                  onChange={(e) => setEditShopName(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#171918]">
+                  เบอร์โทรศัพท์ (10 หลัก) หรือเลขบัตรประชาชน 13 หลักที่ผูก PromptPay
+                </label>
+                <input
+                  type="text"
+                  value={editShopPromptPay}
+                  onChange={(e) => setEditShopPromptPay(e.target.value)}
+                  required
+                  className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#171918]">คำอธิบายร้าน (ไม่บังคับ)</label>
+                <textarea
+                  rows={2}
+                  value={editShopDesc}
+                  onChange={(e) => setEditShopDesc(e.target.value)}
+                  className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448] resize-none"
+                />
+              </div>
+              {editShopMsg && (
+                <p className="text-xs text-[#068448] bg-[#eaf5ef] rounded px-3 py-2">{editShopMsg}</p>
+              )}
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
+              >
+                {saving ? 'กำลังบันทึก...' : 'บันทึกการเปลี่ยนแปลง'}
+              </button>
+            </form>
+          )}
+        </>
+      )}
+
+      {/* Modal: Register New Shop */}
+      {showNewShop && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="fixed inset-0 bg-black/40" onClick={() => setShowNewShop(false)} aria-hidden="true" />
+          <form
+            onSubmit={handleCreateShop}
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-[#171918]">ลงทะเบียนร้านค้าใหม่</h3>
+              <button
+                type="button"
+                onClick={() => setShowNewShop(false)}
+                className="p-1 text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">ชื่อร้านค้า</label>
+              <input
+                type="text"
+                value={newShopName}
+                onChange={(e) => setNewShopName(e.target.value)}
+                placeholder="เช่น ครัวป้าณีอาหารตามสั่ง"
+                required
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">PromptPay ID (เบอร์ 10 หลัก หรือเลขบัตร 13 หลัก)</label>
+              <input
+                type="text"
+                value={newShopPromptPay}
+                onChange={(e) => setNewShopPromptPay(e.target.value)}
+                placeholder="0812345678"
+                required
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">คำอธิบายร้าน (ไม่บังคับ)</label>
+              <textarea
+                rows={2}
+                value={newShopDesc}
+                onChange={(e) => setNewShopDesc(e.target.value)}
+                placeholder="อาหารปรุงสดใหม่ ส่งไวในหมู่บ้าน"
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448] resize-none"
+              />
+            </div>
+            {shopFormError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">{shopFormError}</p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowNewShop(false)}
+                className="px-4 py-2 text-sm font-medium text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
+              >
+                {saving ? 'กำลังบันทึก...' : 'ลงทะเบียนร้านค้า'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Add / Edit Menu Item */}
+      {showMenuModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="fixed inset-0 bg-black/40" onClick={() => setShowMenuModal(false)} aria-hidden="true" />
+          <form
+            onSubmit={handleSaveMenu}
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-[#171918]">
+                {editingItem ? 'แก้ไขเมนู' : `เพิ่ม${menuTypeLabel(itemType)}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMenuModal(false)}
+                className="p-1 text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(['daily', 'special'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setItemType(t)}
+                  className={`py-2 text-xs font-medium rounded-md border cursor-pointer ${
+                    itemType === t
+                      ? 'bg-[#eaf5ef] border-[#068448] text-[#068448]'
+                      : 'bg-white border-[#e4e6e1] text-[#5c635f]'
+                  }`}
+                >
+                  {menuTypeLabel(t)}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">ชื่อเมนู</label>
+              <input
+                type="text"
+                value={itemName}
+                onChange={(e) => setItemName(e.target.value)}
+                placeholder="เช่น ข้าวกะเพราหมูกรอบ"
+                required
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">ราคา (บาท)</label>
+              <input
+                type="number"
+                step="0.5"
+                min="1"
+                value={itemPrice}
+                onChange={(e) => setItemPrice(e.target.value)}
+                placeholder="55"
+                required
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">รายละเอียด (ไม่บังคับ)</label>
+              <textarea
+                rows={2}
+                value={itemDesc}
+                onChange={(e) => setItemDesc(e.target.value)}
+                placeholder="วัตถุดิบหรือจุดเด่นของเมนูนี้"
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448] resize-none"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#171918]">รูปภาพเมนู (ไม่บังคับ)</label>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
+              {itemPhotoUrl ? (
+                <div className="relative rounded-md overflow-hidden border border-[#e4e6e1]">
+                  <FoodImage src={itemPhotoUrl} alt={itemName || 'ตัวอย่างรูปเมนู'} className="w-full h-40 object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setItemPhotoUrl(null)}
+                    className="absolute top-2 right-2 px-2 py-1 text-xs bg-black/70 text-white rounded cursor-pointer"
+                  >
+                    ลบรูป
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="w-full py-6 border border-dashed border-[#c7ccc8] rounded-md flex flex-col items-center justify-center gap-1.5 text-xs text-[#5c635f] hover:border-[#068448] hover:text-[#068448] transition-colors cursor-pointer"
+                >
+                  <ImagePlus className="w-5 h-5" />
+                  <span>{uploading ? 'กำลังอัปโหลด...' : 'คลิกเพื่ออัปโหลดรูป (PNG / JPG / WEBP)'}</span>
+                </button>
+              )}
+            </div>
+
+            {itemError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">{itemError}</p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowMenuModal(false)}
+                className="px-4 py-2 text-sm font-medium text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploading}
+                className="px-5 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
+              >
+                {saving ? 'กำลังบันทึก...' : 'บันทึกเมนู'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

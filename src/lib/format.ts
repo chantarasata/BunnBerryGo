@@ -1,0 +1,76 @@
+import type { MenuType, OrderStatus } from '../types';
+
+export function formatBaht(amount: number): string {
+  return `฿${Number(amount || 0).toLocaleString('th-TH', {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function formatPromptPay(raw: string): string {
+  const digits = String(raw || '').replace(/[^\d]/g, '');
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  if (digits.length === 13) {
+    return `${digits.slice(0, 1)}-${digits.slice(1, 5)}-${digits.slice(5, 10)}-${digits.slice(10, 12)}-${digits.slice(12)}`;
+  }
+  return digits;
+}
+
+export function formatThaiDateTime(ts: number): string {
+  return new Date(ts).toLocaleString('th-TH', {
+    day: 'numeric',
+    month: 'short',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function formatThaiTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('th-TH', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function menuTypeLabel(type: MenuType): string {
+  return type === 'special' ? 'เมนูพิเศษ' : 'เมนูประจำวัน';
+}
+
+export function orderStatusMeta(status: OrderStatus): { label: string; textClass: string; next?: OrderStatus; nextLabel?: string } {
+  switch (status) {
+    case 'pending_payment':
+      return {
+        label: 'รอชำระเงิน',
+        textClass: 'text-amber-700',
+        next: 'paid',
+        nextLabel: 'ยืนยันรับเงิน',
+      };
+    case 'paid':
+      return {
+        label: 'ชำระเงินแล้ว',
+        textClass: 'text-[#068448]',
+        next: 'preparing',
+        nextLabel: 'เริ่มทำอาหาร',
+      };
+    case 'preparing':
+      return {
+        label: 'กำลังจัดเตรียม',
+        textClass: 'text-sky-700',
+        next: 'completed',
+        nextLabel: 'ส่งมอบเรียบร้อย',
+      };
+    case 'completed':
+    default:
+      return {
+        label: 'สำเร็จแล้ว',
+        textClass: 'text-[#5c635f]',
+      };
+  }
+}
+
+export function isToday(ts: number): boolean {
+  return new Date(ts).toDateString() === new Date().toDateString();
+}

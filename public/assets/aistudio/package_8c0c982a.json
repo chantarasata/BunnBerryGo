@@ -1,0 +1,13 @@
+{
+  "name": "bunberry-delivery",
+  "version": "1.0.0",
+  "main": "app.js",
+  "scripts": { "start": "node app.js" },
+  "dependencies": {
+    "@line/bot-sdk": "^9.4.2",
+    "express": "^4.19.2",
+    "dotenv": "^16.4.5",
+    "qrcode": "^1.5.3",
+    "nanoid": "^3.3.7"
+  }
+}
