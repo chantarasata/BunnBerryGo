@@ -163,6 +163,24 @@ export function LineSimulatorView({
     const trimmed = input.trim();
     if (!trimmed) return;
     setInput('');
+    if (
+      trimmed === 'สั่งอาหาร' ||
+      trimmed === 'เลือกร้านค้า' ||
+      trimmed === 'เลือกเมนู' ||
+      trimmed === 'สั่งเมนูเพิ่ม' ||
+      trimmed === 'เลือกเมนูเพิ่ม'
+    ) {
+      onOpenStorefront();
+      return;
+    }
+    if (trimmed === 'ตะกร้าของฉัน') {
+      onOpenCart();
+      return;
+    }
+    if (trimmed === 'ประวัติคำสั่งซื้อ') {
+      onOpenOrders();
+      return;
+    }
     void dispatchEvent({ eventType: 'text', text: trimmed, userBubbleText: trimmed });
   }
 
@@ -1000,10 +1018,24 @@ BASE_URL=https://your-domain.com`}
                 </pre>
               </div>
 
+              <div className="bg-[#eaf5ef] text-[#171918] rounded-md p-3 space-y-1 leading-relaxed">
+                <p className="font-semibold text-[#068448]">
+                  เพื่อให้กดปุ่ม "สั่งอาหาร" ใน LINE จริงแล้วเปิดหน้าเว็บทันที (ไม่ต้องกดซ้ำ)
+                </p>
+                <p>
+                  ให้ตั้งค่าปุ่ม <strong>สั่งอาหาร</strong> บน Rich Menu ใน LINE Developers / Official Account Manager เป็นประเภท{' '}
+                  <code className="font-mono bg-white/80 px-1 rounded">uri</code> ชี้ไปที่{' '}
+                  <code className="font-mono bg-white/80 px-1 rounded break-all">
+                    {`${typeof window !== 'undefined' ? window.location.origin : ''}/?tab=storefront`}
+                  </code>{' '}
+                  แทนแบบส่งข้อความ (Message)
+                </p>
+              </div>
+
               {richMenuSpecsJson && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <p className="font-medium text-[#171918]">โครงสร้าง Rich Menu JSON (จาก richMenu.js)</p>
+                    <p className="font-medium text-[#171918]">โครงสร้าง Rich Menu JSON (ตั้งค่าแบบ uri แล้ว)</p>
                     <button
                       type="button"
                       onClick={() => void copyText(richMenuSpecsJson, setCopiedRichMenu)}
