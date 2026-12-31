@@ -507,7 +507,7 @@ export function orderOnWebFlex(
   const title = options?.title || 'สั่งอาหารผ่านหน้าเว็บ';
   const description =
     options?.description || 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ';
-  const buttonText = options?.buttonText || 'เปิดหน้าเว็บสั่งอาหาร';
+  const buttonText = options?.buttonText || 'ดูเมนูอาหาร';
 
   return {
     type: 'flex' as const,

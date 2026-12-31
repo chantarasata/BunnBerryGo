@@ -157,7 +157,7 @@ function toLineMessages(
           target: 'storefront',
           title: 'สั่งอาหารผ่านหน้าเว็บ',
           description: 'เลือกร้านค้าและเมนูอาหารทั้งหมดได้ทันทีบนหน้าเว็บ Bunberry Delivery',
-          buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+          buttonText: 'ดูเมนูอาหาร',
         });
         return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
@@ -166,7 +166,7 @@ function toLineMessages(
           target: 'storefront',
           title: 'เลือกเมนูผ่านหน้าเว็บ',
           description: 'กดปุ่มด้านล่างเพื่อเลือกเมนูและใส่ตะกร้าได้ทันทีบนหน้าเว็บ',
-          buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+          buttonText: 'ดูเมนูอาหาร',
         });
         return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
@@ -353,7 +353,7 @@ async function handleSimulatorEvent(params: {
               target: 'storefront',
               title: 'สลับเป็นโหมดลูกค้าแล้ว',
               description: 'กดปุ่มด้านล่างหรือเมนู "สั่งอาหาร" เพื่อไปเลือกร้านและสั่งเมนูผ่านหน้าเว็บได้เลยครับ',
-              buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+              buttonText: 'ดูเมนูอาหาร',
             },
           })
         );
@@ -561,7 +561,7 @@ async function handleSimulatorEvent(params: {
           target: 'storefront',
           title: 'สั่งอาหารผ่านหน้าเว็บ',
           description: 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ',
-          buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+          buttonText: 'ดูเมนูอาหาร',
         },
       })
     );
@@ -789,7 +789,7 @@ async function handleSimulatorEvent(params: {
         target: 'storefront',
         title: 'ต้องการสั่งอาหารใช่ไหมครับ?',
         description: 'กดปุ่มด้านล่างเพื่อเปิดหน้าเว็บเลือกร้านและสั่งเมนูได้ทันที หรือเลือกเมนูแม่ค้าจาก Rich Menu ด้านล่าง',
-        buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+        buttonText: 'ดูเมนูอาหาร',
       },
     })
   );
