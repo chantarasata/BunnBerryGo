@@ -92,6 +92,13 @@
       "role": "customer",
       "step": "SELECT_SHOP",
       "data": {}
+    },
+    "smoke-test": {
+      "role": "customer",
+      "step": null,
+      "data": {
+        "shopId": "shop01"
+      }
     }
   },
   "carts": {},

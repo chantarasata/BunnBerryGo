@@ -8,8 +8,11 @@ import {
   Check,
   ExternalLink,
   ImagePlus,
+  Minus,
+  Plus,
   RotateCcw,
   Send,
+  Trash2,
   ShoppingBag,
   ShoppingCart,
   Sparkles,
@@ -390,12 +393,12 @@ export function LineSimulatorView({
                                       void dispatchEvent({
                                         eventType: 'postback',
                                         postbackData: `action=selectItem&itemId=${item.itemId}`,
-                                        userBubbleText: `สั่ง ${item.name}`,
+                                        userBubbleText: `ใส่ตะกร้า ${item.name}`,
                                       })
                                     }
                                     className="mt-2.5 w-full py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors cursor-pointer"
                                   >
-                                    สั่งเมนูนี้
+                                    ใส่ตะกร้า
                                   </button>
                                 </div>
                               </div>
@@ -406,26 +409,75 @@ export function LineSimulatorView({
 
                       {/* Flex: Cart Card */}
                       {msg.kind === 'cart_card' && msg.cart && (
-                        <div className="bg-white rounded-xl overflow-hidden shadow-xs max-w-[260px]">
-                          <div className="p-3.5 space-y-2">
+                        <div className="bg-white rounded-xl overflow-hidden shadow-xs max-w-[270px]">
+                          <div className="p-3.5 space-y-2.5">
                             <p className="text-sm font-semibold text-[#171918]">
                               ตะกร้า - {msg.cart.shopName}
                             </p>
-                            <div className="border-t border-b border-[#e4e6e1] py-2 space-y-1">
+                            <div className="border-t border-b border-[#e4e6e1] py-2 divide-y divide-[#f1f2ee]">
                               {msg.cart.items.map((i) => (
-                                <p key={i.itemId} className="text-xs text-[#171918] flex justify-between gap-2">
-                                  <span className="truncate">
-                                    {i.name} x{i.qty}
-                                  </span>
-                                  <span className="font-mono tabular-nums shrink-0">
-                                    {i.price * i.qty} บ.
-                                  </span>
-                                </p>
+                                <div key={i.itemId} className="py-2 first:pt-0 last:pb-0 space-y-1.5">
+                                  <div className="text-xs text-[#171918] flex justify-between gap-2">
+                                    <span className="font-medium truncate">{i.name}</span>
+                                    <span className="font-mono tabular-nums shrink-0">
+                                      {i.price * i.qty} บ.
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void dispatchEvent({
+                                          eventType: 'postback',
+                                          postbackData: `action=decCartItem&itemId=${i.itemId}`,
+                                          userBubbleText: `ลด ${i.name}`,
+                                        })
+                                      }
+                                      className="w-7 h-6 flex items-center justify-center rounded border border-[#e4e6e1] bg-[#f8f8f6] text-[#171918] hover:bg-[#e4e6e1] cursor-pointer"
+                                      aria-label={`ลด ${i.name}`}
+                                    >
+                                      <Minus className="w-3 h-3" />
+                                    </button>
+                                    <span className="w-9 text-center text-xs font-mono font-semibold tabular-nums">
+                                      {i.qty} ที่
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void dispatchEvent({
+                                          eventType: 'postback',
+                                          postbackData: `action=incCartItem&itemId=${i.itemId}`,
+                                          userBubbleText: `เพิ่ม ${i.name}`,
+                                        })
+                                      }
+                                      className="w-7 h-6 flex items-center justify-center rounded border border-[#068448]/30 bg-[#eaf5ef] text-[#068448] hover:bg-[#d6ede0] cursor-pointer"
+                                      aria-label={`เพิ่ม ${i.name}`}
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void dispatchEvent({
+                                          eventType: 'postback',
+                                          postbackData: `action=removeCartItem&itemId=${i.itemId}`,
+                                          userBubbleText: `ลบ ${i.name}`,
+                                        })
+                                      }
+                                      className="ml-auto px-2 h-6 flex items-center gap-1 rounded text-[11px] text-red-600 hover:bg-red-50 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>ลบ</span>
+                                    </button>
+                                  </div>
+                                </div>
                               ))}
                             </div>
                             <p className="text-sm font-semibold text-[#171918] flex justify-between">
-                              <span>รวม</span>
-                              <span className="font-mono tabular-nums">{msg.cart.total} บาท</span>
+                              <span>รวมทั้งหมด</span>
+                              <span className="font-mono tabular-nums text-[#068448]">
+                                {msg.cart.total} บาท
+                              </span>
                             </p>
                           </div>
                           <div className="px-3.5 pb-3.5 space-y-1.5">
@@ -442,6 +494,19 @@ export function LineSimulatorView({
                               className="w-full py-2 text-xs font-medium text-[#171918] bg-[#f1f2ee] rounded-md hover:bg-[#e4e6e1] cursor-pointer"
                             >
                               เลือกเมนูเพิ่ม
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void dispatchEvent({
+                                  eventType: 'postback',
+                                  postbackData: 'action=clearCart',
+                                  userBubbleText: 'ล้างตะกร้า',
+                                })
+                              }
+                              className="w-full py-1 text-[11px] text-[#5c635f] hover:text-red-600 cursor-pointer"
+                            >
+                              ล้างตะกร้า
                             </button>
                           </div>
                         </div>

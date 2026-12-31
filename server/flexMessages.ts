@@ -108,8 +108,9 @@ export function menuListFlex(items: MenuItem[], baseUrl = '') {
                 color: '#068448',
                 action: {
                   type: 'postback' as const,
-                  label: 'สั่งเมนูนี้',
+                  label: 'ใส่ตะกร้า',
                   data: `action=selectItem&itemId=${item.itemId}`,
+                  displayText: `ใส่ตะกร้า ${item.name}`,
                 },
               },
             ],
@@ -122,6 +123,7 @@ export function menuListFlex(items: MenuItem[], baseUrl = '') {
 
 export function cartFlex(cart: Cart, shopName: string) {
   const total = cart.items.reduce((s, i) => s + i.price * i.qty, 0);
+  const itemCount = cart.items.reduce((s, i) => s + i.qty, 0);
   return {
     type: 'flex' as const,
     altText: 'ตะกร้าของฉัน',
@@ -130,16 +132,111 @@ export function cartFlex(cart: Cart, shopName: string) {
       body: {
         type: 'box' as const,
         layout: 'vertical' as const,
+        spacing: 'md' as const,
         contents: [
           { type: 'text' as const, text: `ตะกร้า - ${shopName}`, weight: 'bold' as const, size: 'lg' as const },
-          { type: 'separator' as const, margin: 'md' as const },
+          { type: 'text' as const, text: `รวม ${itemCount} ที่`, size: 'xs' as const, color: '#666666' },
+          { type: 'separator' as const, margin: 'sm' as const },
           ...cart.items.map((i) => ({
-            type: 'text' as const,
-            text: `${i.name} x${i.qty} = ${i.price * i.qty} บาท`,
-            size: 'sm' as const,
+            type: 'box' as const,
+            layout: 'vertical' as const,
+            spacing: 'xs' as const,
+            margin: 'sm' as const,
+            contents: [
+              {
+                type: 'box' as const,
+                layout: 'horizontal' as const,
+                contents: [
+                  {
+                    type: 'text' as const,
+                    text: i.name,
+                    size: 'sm' as const,
+                    weight: 'bold' as const,
+                    flex: 3,
+                    wrap: true,
+                  },
+                  {
+                    type: 'text' as const,
+                    text: `${i.price * i.qty} บ.`,
+                    size: 'sm' as const,
+                    align: 'end' as const,
+                    flex: 1,
+                  },
+                ],
+              },
+              {
+                type: 'box' as const,
+                layout: 'horizontal' as const,
+                spacing: 'sm' as const,
+                alignItems: 'center' as const,
+                contents: [
+                  {
+                    type: 'button' as const,
+                    style: 'secondary' as const,
+                    height: 'sm' as const,
+                    flex: 1,
+                    color: '#F1F2EE',
+                    action: {
+                      type: 'postback' as const,
+                      label: '-',
+                      data: `action=decCartItem&itemId=${i.itemId}`,
+                      displayText: `ลด ${i.name}`,
+                    },
+                  },
+                  {
+                    type: 'text' as const,
+                    text: `${i.qty} ที่`,
+                    size: 'sm' as const,
+                    align: 'center' as const,
+                    weight: 'bold' as const,
+                    flex: 1,
+                  },
+                  {
+                    type: 'button' as const,
+                    style: 'secondary' as const,
+                    height: 'sm' as const,
+                    flex: 1,
+                    color: '#EAF5EF',
+                    action: {
+                      type: 'postback' as const,
+                      label: '+',
+                      data: `action=incCartItem&itemId=${i.itemId}`,
+                      displayText: `เพิ่ม ${i.name}`,
+                    },
+                  },
+                  {
+                    type: 'button' as const,
+                    style: 'secondary' as const,
+                    height: 'sm' as const,
+                    flex: 1,
+                    color: '#FEE2E2',
+                    action: {
+                      type: 'postback' as const,
+                      label: 'ลบ',
+                      data: `action=removeCartItem&itemId=${i.itemId}`,
+                      displayText: `ลบ ${i.name}`,
+                    },
+                  },
+                ],
+              },
+            ],
           })),
           { type: 'separator' as const, margin: 'md' as const },
-          { type: 'text' as const, text: `รวม: ${total} บาท`, weight: 'bold' as const },
+          {
+            type: 'box' as const,
+            layout: 'horizontal' as const,
+            contents: [
+              { type: 'text' as const, text: 'รวมทั้งหมด', weight: 'bold' as const, size: 'md' as const },
+              {
+                type: 'text' as const,
+                text: `${total} บาท`,
+                weight: 'bold' as const,
+                size: 'md' as const,
+                align: 'end' as const,
+                color: '#068448',
+              },
+            ],
+          },
         ],
       },
       footer: {
@@ -157,6 +254,17 @@ export function cartFlex(cart: Cart, shopName: string) {
             type: 'button' as const,
             style: 'secondary' as const,
             action: { type: 'message' as const, label: 'เลือกเมนูเพิ่ม', text: 'สั่งอาหาร' },
+          },
+          {
+            type: 'button' as const,
+            style: 'link' as const,
+            height: 'sm' as const,
+            action: {
+              type: 'postback' as const,
+              label: 'ล้างตะกร้า',
+              data: 'action=clearCart',
+              displayText: 'ล้างตะกร้า',
+            },
           },
         ],
       },

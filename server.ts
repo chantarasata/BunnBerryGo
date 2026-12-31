@@ -374,26 +374,91 @@ async function handleSimulatorEvent(params: {
       return { messages, didMutate };
     }
 
-    if (action === 'selectItem') {
+    if (action === 'selectItem' || action === 'addToCart') {
       const itemId = query.get('itemId') || '';
       const item = getAllMenuItems().find((m) => m.itemId === itemId);
       if (!item) {
         messages.push(makeBotMsg({ kind: 'text', text: 'ไม่พบเมนูนี้ในระบบ' }));
         return { messages, didMutate };
       }
-      setState(userId, {
-        step: 'SELECT_QTY',
-        data: { ...state.data, shopId: item.shopId, itemId: item.itemId },
-      });
+      const updatedCart = addToCart(userId, item.shopId, item, 1);
+      const itemInCart = updatedCart.items.find((i) => i.itemId === item.itemId);
+      const qtyNow = itemInCart?.qty || 1;
+      const totalNow = updatedCart.items.reduce((sum, i) => sum + i.price * i.qty, 0);
+      setState(userId, { step: null, data: { shopId: item.shopId } });
+      didMutate = true;
       messages.push(
         makeBotMsg({
           kind: 'text',
-          text: `เลือก "${item.name}" (${item.price} บาท) ต้องการกี่ที่?`,
-          quickReply: [1, 2, 3, 4, 5].map((q) => ({
-            label: `${q} ที่`,
-            actionType: 'postback',
-            data: `action=setQty&itemId=${item.itemId}&qty=${q}`,
-          })),
+          text: `เพิ่ม "${item.name}" ลงตะกร้าแล้ว (ในตะกร้า ${qtyNow} ที่ · ยอดรวม ${totalNow} บาท)\nกด "ดูตะกร้า" เพื่อปรับจำนวนเพิ่ม/ลดได้ครับ`,
+          quickReply: [
+            { label: 'สั่งเมนูเพิ่ม', actionType: 'message', text: 'สั่งอาหาร' },
+            { label: 'ดูตะกร้า', actionType: 'message', text: 'ตะกร้าของฉัน' },
+            { label: 'ชำระเงิน', actionType: 'message', text: 'ชำระเงิน' },
+          ],
+        })
+      );
+      return { messages, didMutate };
+    }
+
+    if (action === 'incCartItem' || action === 'decCartItem' || action === 'removeCartItem') {
+      const itemId = query.get('itemId') || '';
+      const currentCart = getCart(userId);
+      if (!currentCart) {
+        messages.push(
+          makeBotMsg({
+            kind: 'text',
+            text: 'ตะกร้าของคุณยังว่างอยู่',
+            quickReply: [{ label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' }],
+          })
+        );
+        return { messages, didMutate };
+      }
+      const existing = currentCart.items.find((i) => i.itemId === itemId);
+      if (existing) {
+        const nextQty =
+          action === 'removeCartItem'
+            ? 0
+            : action === 'incCartItem'
+            ? existing.qty + 1
+            : existing.qty - 1;
+        updateCartQty(userId, itemId, nextQty);
+        didMutate = true;
+      }
+      const refreshedCart = getCart(userId);
+      if (!refreshedCart || refreshedCart.items.length === 0) {
+        messages.push(
+          makeBotMsg({
+            kind: 'text',
+            text: 'ตะกร้าของคุณว่างแล้ว เลือกเมนูใหม่ได้เลยครับ',
+            quickReply: [{ label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' }],
+          })
+        );
+      } else {
+        const shop = getShopById(refreshedCart.shopId);
+        const total = refreshedCart.items.reduce((s, i) => s + i.price * i.qty, 0);
+        messages.push(
+          makeBotMsg({
+            kind: 'cart_card',
+            cart: {
+              shopName: shop?.name || 'ร้านค้า',
+              items: refreshedCart.items,
+              total,
+            },
+          })
+        );
+      }
+      return { messages, didMutate };
+    }
+
+    if (action === 'clearCart') {
+      clearCart(userId);
+      didMutate = true;
+      messages.push(
+        makeBotMsg({
+          kind: 'text',
+          text: 'ล้างตะกร้าสินค้าเรียบร้อยแล้ว',
+          quickReply: [{ label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' }],
         })
       );
       return { messages, didMutate };
