@@ -1,51 +1,85 @@
 import type { Cart, MenuItem, Order, Shop } from '../src/types.ts';
 
-function absoluteImageUrl(baseUrl: string, url?: string | null): string | undefined {
-  if (!url) return undefined;
-  if (/^https?:\/\//i.test(url)) return url;
-  if (!baseUrl) return undefined;
-  return `${baseUrl.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
+function resolveLineImageUrl(rawUrl?: string | null, baseUrl = ''): string | undefined {
+  if (!rawUrl) return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+
+  // External Storage (Cloudinary / Supabase / S3 / etc.) — LINE requires https://
+  if (/^https:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Temporary server uploads on Render — resolve against BASE_URL
+  if (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/api/qr/')) {
+    if (!cleanBase || !/^https:\/\//i.test(cleanBase)) return undefined;
+    return `${cleanBase}${trimmed}`;
+  }
+
+  if (trimmed.startsWith('api/uploads/') || trimmed.startsWith('api/qr/')) {
+    if (!cleanBase || !/^https:\/\//i.test(cleanBase)) return undefined;
+    return `${cleanBase}/${trimmed}`;
+  }
+
+  // Reject /src/assets/..., relative paths, http://, or invalid URLs to prevent blank hero boxes
+  return undefined;
 }
 
-export function shopListFlex(shops: Shop[]) {
+export function shopListFlex(shops: Shop[], baseUrl = '') {
   return {
     type: 'flex' as const,
     altText: 'เลือกร้านค้า',
     contents: {
       type: 'carousel' as const,
-      contents: shops.map((shop) => ({
-        type: 'bubble' as const,
-        body: {
-          type: 'box' as const,
-          layout: 'vertical' as const,
-          contents: [
-            { type: 'text' as const, text: shop.name, weight: 'bold' as const, size: 'lg' as const },
-            {
-              type: 'text' as const,
-              text: shop.description || `PromptPay: ${shop.promptpayId}`,
-              size: 'xs' as const,
-              color: '#666666',
-              wrap: true,
-            },
-          ],
-        },
-        footer: {
-          type: 'box' as const,
-          layout: 'vertical' as const,
-          contents: [
-            {
-              type: 'button' as const,
-              style: 'primary' as const,
-              color: '#068448',
-              action: {
-                type: 'postback' as const,
-                label: 'เลือกร้านนี้',
-                data: `action=selectShop&shopId=${shop.shopId}`,
+      contents: shops.map((shop) => {
+        const heroUrl = resolveLineImageUrl(shop.coverUrl, baseUrl);
+        return {
+          type: 'bubble' as const,
+          ...(heroUrl
+            ? {
+                hero: {
+                  type: 'image' as const,
+                  url: heroUrl,
+                  size: 'full' as const,
+                  aspectRatio: '20:13' as const,
+                  aspectMode: 'cover' as const,
+                },
+              }
+            : {}),
+          body: {
+            type: 'box' as const,
+            layout: 'vertical' as const,
+            contents: [
+              { type: 'text' as const, text: shop.name, weight: 'bold' as const, size: 'lg' as const },
+              {
+                type: 'text' as const,
+                text: shop.description || `PromptPay: ${shop.promptpayId}`,
+                size: 'xs' as const,
+                color: '#666666',
+                wrap: true,
               },
-            },
-          ],
-        },
-      })),
+            ],
+          },
+          footer: {
+            type: 'box' as const,
+            layout: 'vertical' as const,
+            contents: [
+              {
+                type: 'button' as const,
+                style: 'primary' as const,
+                color: '#068448',
+                action: {
+                  type: 'postback' as const,
+                  label: 'เลือกร้านนี้',
+                  data: `action=selectShop&shopId=${shop.shopId}`,
+                },
+              },
+            ],
+          },
+        };
+      }),
     },
   };
 }
@@ -57,7 +91,7 @@ export function menuListFlex(items: MenuItem[], baseUrl = '') {
     contents: {
       type: 'carousel' as const,
       contents: items.map((item) => {
-        const heroUrl = absoluteImageUrl(baseUrl, item.photoUrl);
+        const heroUrl = resolveLineImageUrl(item.photoUrl, baseUrl);
         return {
           type: 'bubble' as const,
           ...(heroUrl
@@ -154,7 +188,7 @@ export function orderSummaryFlex(
   order: Pick<Order, 'orderId' | 'shopName' | 'items' | 'total' | 'qrUrl'>,
   baseUrl = ''
 ) {
-  const heroUrl = absoluteImageUrl(baseUrl, order.qrUrl);
+  const heroUrl = resolveLineImageUrl(order.qrUrl, baseUrl);
   const itemLines = order.items.map((i) => ({
     type: 'text' as const,
     text: `${i.name} x${i.qty} = ${i.price * i.qty} บาท`,
