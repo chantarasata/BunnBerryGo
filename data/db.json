@@ -99,6 +99,11 @@
       "data": {
         "shopId": "shop01"
       }
+    },
+    "smoke-web": {
+      "role": "customer",
+      "step": null,
+      "data": {}
     }
   },
   "carts": {},

@@ -167,6 +167,15 @@ export function LineSimulatorView({
   }
 
   function handleQuickReply(item: LineQuickReplyItem) {
+    if (
+      item.text === 'สั่งอาหาร' ||
+      item.text === 'เลือกร้านค้า' ||
+      item.text === 'สั่งเมนูเพิ่ม' ||
+      item.text === 'เลือกเมนูเพิ่ม'
+    ) {
+      onOpenStorefront();
+      return;
+    }
     if (item.actionType === 'postback' && item.data) {
       void dispatchEvent({
         eventType: 'postback',
@@ -308,6 +317,30 @@ export function LineSimulatorView({
                           <span className="text-[10px] text-white/85 tabular-nums pb-0.5 shrink-0">
                             {formatThaiTime(msg.timestamp)}
                           </span>
+                        </div>
+                      )}
+
+                      {/* Flex: Open Web Ordering Page Card */}
+                      {msg.kind === 'open_web' && msg.webLink && (
+                        <div className="bg-white rounded-xl overflow-hidden shadow-xs max-w-[260px] p-3.5 space-y-2.5">
+                          <div>
+                            <p className="text-sm font-semibold text-[#171918]">{msg.webLink.title}</p>
+                            <p className="text-xs text-[#5c635f] mt-1 leading-relaxed">
+                              {msg.webLink.description}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (msg.webLink!.target === 'cart') onOpenCart();
+                              else if (msg.webLink!.target === 'orders') onOpenOrders();
+                              else onOpenStorefront();
+                            }}
+                            className="w-full py-2 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors cursor-pointer"
+                          >
+                            <span>{msg.webLink.buttonText}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       )}
 
@@ -490,10 +523,11 @@ export function LineSimulatorView({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleRichMenuMessage('สั่งอาหาร')}
-                              className="w-full py-2 text-xs font-medium text-[#171918] bg-[#f1f2ee] rounded-md hover:bg-[#e4e6e1] cursor-pointer"
+                              onClick={onOpenStorefront}
+                              className="w-full py-2 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#171918] bg-[#f1f2ee] rounded-md hover:bg-[#e4e6e1] cursor-pointer"
                             >
-                              เลือกเมนูเพิ่ม
+                              <span>เลือกเมนูเพิ่มบนเว็บ</span>
+                              <ExternalLink className="w-3 h-3" />
                             </button>
                             <button
                               type="button"

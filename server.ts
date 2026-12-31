@@ -45,6 +45,7 @@ import {
   cartFlex,
   menuListFlex,
   orderHistoryFlex,
+  orderOnWebFlex,
   orderSummaryFlex,
   qtySelectFlex,
   quickActionFlex,
@@ -147,22 +148,33 @@ function toLineMessages(
     .map((m): line.messagingApi.Message | null => {
       const quickReply = buildLineQuickReply(m.quickReply);
 
+      if (m.kind === 'open_web') {
+        const flex = orderOnWebFlex(cleanBase, m.webLink);
+        return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
+      }
       if (m.kind === 'shop_carousel') {
-        const flex = shopListFlex(getAllShops(), cleanBase);
-        return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
+        const flex = orderOnWebFlex(cleanBase, {
+          target: 'storefront',
+          title: 'สั่งอาหารผ่านหน้าเว็บ',
+          description: 'เลือกร้านค้าและเมนูอาหารทั้งหมดได้ทันทีบนหน้าเว็บ Bunberry Delivery',
+          buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+        });
+        return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
       if (m.kind === 'menu_carousel' && m.menuItems) {
-        const items = m.menuItems
-          .map((mi) => getAllMenuItems().find((x) => x.itemId === mi.itemId))
-          .filter((x): x is NonNullable<typeof x> => Boolean(x));
-        const flex = menuListFlex(items, cleanBase);
-        return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
+        const flex = orderOnWebFlex(cleanBase, {
+          target: 'storefront',
+          title: 'เลือกเมนูผ่านหน้าเว็บ',
+          description: 'กดปุ่มด้านล่างเพื่อเลือกเมนูและใส่ตะกร้าได้ทันทีบนหน้าเว็บ',
+          buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+        });
+        return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
       if (m.kind === 'cart_card') {
         const cart = getCart(userId);
         if (cart) {
           const shop = getShopById(cart.shopId);
-          const flex = cartFlex(cart, shop?.name || 'ร้านค้า');
+          const flex = cartFlex(cart, shop?.name || 'ร้านค้า', cleanBase);
           return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
         }
       }
@@ -319,28 +331,33 @@ async function handleSimulatorEvent(params: {
     if (action === 'switchRole') {
       const role = query.get('role') === 'merchant' ? 'merchant' : 'customer';
       setState(userId, { role: role as UserRole, step: null, data: {} });
-      messages.push(
-        makeBotMsg({
-          kind: 'text',
-          roleContext: role as UserRole,
-          text:
-            role === 'merchant'
-              ? 'สลับเป็นโหมดแม่ค้าแล้ว\nเลือกเมนูด้านล่างเพื่อลงทะเบียนร้านค้า เพิ่มเมนูประจำวัน/พิเศษ หรือดูออเดอร์วันนี้ได้เลย'
-              : 'สลับเป็นโหมดลูกค้าแล้ว\nกด "สั่งอาหาร" เพื่อเลือกร้านค้าและสั่งเมนูอร่อยได้เลย',
-          quickReply:
-            role === 'merchant'
-              ? [
-                  { label: 'ลงทะเบียนร้านค้า', actionType: 'message', text: 'ลงทะเบียนร้านค้า' },
-                  { label: 'เพิ่มเมนูประจำวัน', actionType: 'message', text: 'เพิ่มเมนูประจำวัน' },
-                  { label: 'ดูออเดอร์วันนี้', actionType: 'message', text: 'ดูออเดอร์วันนี้' },
-                ]
-              : [
-                  { label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' },
-                  { label: 'ตะกร้าของฉัน', actionType: 'message', text: 'ตะกร้าของฉัน' },
-                  { label: 'ประวัติคำสั่งซื้อ', actionType: 'message', text: 'ประวัติคำสั่งซื้อ' },
-                ],
-        })
-      );
+      if (role === 'merchant') {
+        messages.push(
+          makeBotMsg({
+            kind: 'text',
+            roleContext: 'merchant',
+            text: 'สลับเป็นโหมดแม่ค้าแล้ว\nเลือกเมนูด้านล่างเพื่อลงทะเบียนร้านค้า เพิ่มเมนูประจำวัน/พิเศษ หรือดูออเดอร์วันนี้ได้เลย',
+            quickReply: [
+              { label: 'ลงทะเบียนร้านค้า', actionType: 'message', text: 'ลงทะเบียนร้านค้า' },
+              { label: 'เพิ่มเมนูประจำวัน', actionType: 'message', text: 'เพิ่มเมนูประจำวัน' },
+              { label: 'ดูออเดอร์วันนี้', actionType: 'message', text: 'ดูออเดอร์วันนี้' },
+            ],
+          })
+        );
+      } else {
+        messages.push(
+          makeBotMsg({
+            kind: 'open_web',
+            roleContext: 'customer',
+            webLink: {
+              target: 'storefront',
+              title: 'สลับเป็นโหมดลูกค้าแล้ว',
+              description: 'กดปุ่มด้านล่างหรือเมนู "สั่งอาหาร" เพื่อไปเลือกร้านและสั่งเมนูผ่านหน้าเว็บได้เลยครับ',
+              buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+            },
+          })
+        );
+      }
       return { messages, didMutate: true };
     }
 
@@ -528,28 +545,26 @@ async function handleSimulatorEvent(params: {
     return { messages, didMutate };
   }
 
-  // Priority commands (available regardless of current step)
-  if (text === 'สั่งอาหาร' || text === 'เลือกร้านค้า') {
-    setState(userId, { role: 'customer', step: 'SELECT_SHOP', data: {} });
-    const shops = getAllShops();
-    if (shops.length === 0) {
-      messages.push(makeBotMsg({ kind: 'text', text: 'ยังไม่มีร้านค้าในระบบ' }));
-    } else {
-      messages.push(
-        makeBotMsg({
-          kind: 'shop_carousel',
-          text: 'เลือกร้านค้าที่ต้องการสั่งอาหารได้เลย',
-          shops: shops.map((s) => ({
-            shopId: s.shopId,
-            name: s.name,
-            description: s.description,
-            promptpayId: s.promptpayId,
-            coverUrl: s.coverUrl,
-            menuCount: getMenuByShop(s.shopId).filter((m) => m.available).length,
-          })),
-        })
-      );
-    }
+  // Priority commands: direct customers to the web storefront instead of showing shop/menu carousels in LINE
+  if (
+    text === 'สั่งอาหาร' ||
+    text === 'เลือกร้านค้า' ||
+    text === 'เลือกเมนู' ||
+    text === 'สั่งเมนูเพิ่ม' ||
+    text === 'เลือกเมนูเพิ่ม'
+  ) {
+    setState(userId, { role: 'customer', step: null, data: {} });
+    messages.push(
+      makeBotMsg({
+        kind: 'open_web',
+        webLink: {
+          target: 'storefront',
+          title: 'สั่งอาหารผ่านหน้าเว็บ',
+          description: 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ',
+          buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+        },
+      })
+    );
     return { messages, didMutate };
   }
 
@@ -769,13 +784,13 @@ async function handleSimulatorEvent(params: {
   // Fallback helper message
   messages.push(
     makeBotMsg({
-      kind: 'text',
-      text: 'เลือกคำสั่งจาก Rich Menu ด้านล่างได้เลย เช่น "สั่งอาหาร", "ตะกร้าของฉัน", "ลงทะเบียนร้านค้า" หรือ "ดูออเดอร์วันนี้"',
-      quickReply: [
-        { label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' },
-        { label: 'ตะกร้าของฉัน', actionType: 'message', text: 'ตะกร้าของฉัน' },
-        { label: 'ดูออเดอร์วันนี้', actionType: 'message', text: 'ดูออเดอร์วันนี้' },
-      ],
+      kind: 'open_web',
+      webLink: {
+        target: 'storefront',
+        title: 'ต้องการสั่งอาหารใช่ไหมครับ?',
+        description: 'กดปุ่มด้านล่างเพื่อเปิดหน้าเว็บเลือกร้านและสั่งเมนูได้ทันที หรือเลือกเมนูแม่ค้าจาก Rich Menu ด้านล่าง',
+        buttonText: 'เปิดหน้าเว็บสั่งอาหาร',
+      },
     })
   );
   return { messages, didMutate };

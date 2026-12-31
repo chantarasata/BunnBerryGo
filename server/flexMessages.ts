@@ -121,7 +121,8 @@ export function menuListFlex(items: MenuItem[], baseUrl = '') {
   };
 }
 
-export function cartFlex(cart: Cart, shopName: string) {
+export function cartFlex(cart: Cart, shopName: string, baseUrl = '') {
+  const origin = (baseUrl || 'https://your-domain.com').replace(/\/+$/, '');
   const total = cart.items.reduce((s, i) => s + i.price * i.qty, 0);
   const itemCount = cart.items.reduce((s, i) => s + i.qty, 0);
   return {
@@ -253,7 +254,7 @@ export function cartFlex(cart: Cart, shopName: string) {
           {
             type: 'button' as const,
             style: 'secondary' as const,
-            action: { type: 'message' as const, label: 'เลือกเมนูเพิ่ม', text: 'สั่งอาหาร' },
+            action: { type: 'uri' as const, label: 'เลือกเมนูเพิ่มบนเว็บ', uri: `${origin}/?tab=storefront` },
           },
           {
             type: 'button' as const,
@@ -483,6 +484,77 @@ export function quickActionFlex(
       },
     },
     ...(quickReply ? { quickReply } : {}),
+  };
+}
+
+export function orderOnWebFlex(
+  baseUrl: string,
+  options?: {
+    target?: 'storefront' | 'cart' | 'orders';
+    title?: string;
+    description?: string;
+    buttonText?: string;
+  }
+) {
+  const origin = (baseUrl || 'https://your-domain.com').replace(/\/+$/, '');
+  const target = options?.target || 'storefront';
+  const uri =
+    target === 'cart'
+      ? `${origin}/?tab=storefront&cart=1`
+      : target === 'orders'
+      ? `${origin}/?tab=orders`
+      : `${origin}/?tab=storefront`;
+  const title = options?.title || 'สั่งอาหารผ่านหน้าเว็บ';
+  const description =
+    options?.description || 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ';
+  const buttonText = options?.buttonText || 'เปิดหน้าเว็บสั่งอาหาร';
+
+  return {
+    type: 'flex' as const,
+    altText: buttonText,
+    contents: {
+      type: 'bubble' as const,
+      size: 'kilo' as const,
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'sm' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: title,
+            weight: 'bold' as const,
+            size: 'md' as const,
+            color: '#171918',
+          },
+          {
+            type: 'text' as const,
+            text: description,
+            size: 'xs' as const,
+            color: '#5C635F',
+            wrap: true,
+          },
+        ],
+      },
+      footer: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'sm' as const,
+        contents: [
+          {
+            type: 'button' as const,
+            style: 'primary' as const,
+            color: '#068448',
+            height: 'sm' as const,
+            action: {
+              type: 'uri' as const,
+              label: buttonText.slice(0, 20),
+              uri,
+            },
+          },
+        ],
+      },
+    },
   };
 }
 

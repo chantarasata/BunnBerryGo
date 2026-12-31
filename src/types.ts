@@ -103,9 +103,23 @@ export interface LineSimMessage {
   sender: 'bot' | 'user' | 'system';
   roleContext?: UserRole;
   timestamp: number;
-  kind: 'text' | 'shop_carousel' | 'menu_carousel' | 'cart_card' | 'order_summary' | 'order_history' | 'image';
+  kind:
+    | 'text'
+    | 'open_web'
+    | 'shop_carousel'
+    | 'menu_carousel'
+    | 'cart_card'
+    | 'order_summary'
+    | 'order_history'
+    | 'image';
   text?: string;
   imageUrl?: string;
+  webLink?: {
+    target: 'storefront' | 'cart' | 'orders';
+    title: string;
+    description: string;
+    buttonText: string;
+  };
   shops?: FlexShopCard[];
   menuItems?: FlexMenuCard[];
   cart?: {
