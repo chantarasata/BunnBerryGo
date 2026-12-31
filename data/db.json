@@ -15,7 +15,7 @@
       "description": "ผัดไทยเส้นเหนียวนุ่มกุ้งสดย่าง พร้อมชาไทยสูตรเข้มข้น",
       "ownerUserId": "merchant-02",
       "promptpayId": "0898765432",
-      "coverUrl": "/src/assets/images/menu_pad_thai_1798698765773.jpg",
+      "coverUrl": "/api/uploads/menu_pad_thai_1798698765773.jpg",
       "createdAt": 1798526191244
     }
   },
@@ -26,7 +26,7 @@
       "name": "ข้าวกะเพราหมูสับไข่ดาว",
       "description": "หมูสับผัดพริกขี้หนูใบกะเพราหอม เสิร์ฟพร้อมข้าวหอมมะลิและไข่ดาวกรอบ",
       "price": 65,
-      "photoUrl": "/src/assets/images/menu_kaprao_moo_1798698765728.jpg",
+      "photoUrl": "/api/uploads/menu_kaprao_moo_1798698765728.jpg",
       "type": "daily",
       "available": true,
       "createdAt": 1798439791244
@@ -37,7 +37,7 @@
       "name": "แกงเขียวหวานไก่ + ข้าวสวย",
       "description": "พริกแกงตำเองกะทิคั้นสด มะเขือเปราะและใบโหระพาหอมกรุ่น",
       "price": 75,
-      "photoUrl": "/src/assets/images/menu_green_curry_1798698766780.jpg",
+      "photoUrl": "/api/uploads/menu_green_curry_1798698766780.jpg",
       "type": "daily",
       "available": true,
       "createdAt": 1798439792244
@@ -48,7 +48,7 @@
       "name": "ข้าวซอยไก่เชียงใหม่",
       "description": "เมนูพิเศษประจำวัน น่องไก่ตุ๋นนุ่มในน้ำแกงกะทิเข้มข้น โรยหมี่กรอบ",
       "price": 89,
-      "photoUrl": "/src/assets/images/menu_khao_soi_1798698765102.jpg",
+      "photoUrl": "/api/uploads/menu_khao_soi_1798698765102.jpg",
       "type": "special",
       "available": true,
       "createdAt": 1798526196244
@@ -59,7 +59,7 @@
       "name": "ผัดไทยกุ้งสดย่าง",
       "description": "เส้นจันท์ผัดซอสมะขามเปียก กุ้งแม่น้ำย่างหอม เต้าหู้ทอดและถั่วคั่วใหม่",
       "price": 85,
-      "photoUrl": "/src/assets/images/menu_pad_thai_1798698765773.jpg",
+      "photoUrl": "/api/uploads/menu_pad_thai_1798698765773.jpg",
       "type": "daily",
       "available": true,
       "createdAt": 1798526191244
@@ -70,7 +70,7 @@
       "name": "ชาไทยเย็นสูตรเข้มข้น",
       "description": "ชาใต้เบลนด์พิเศษชงสดแก้วต่อแก้ว หอมมันกำลังดี หวานน้อยได้",
       "price": 45,
-      "photoUrl": "/src/assets/images/menu_thai_tea_1798698766313.jpg",
+      "photoUrl": "/api/uploads/menu_thai_tea_1798698766313.jpg",
       "type": "daily",
       "available": true,
       "createdAt": 1798526193244
@@ -81,7 +81,7 @@
       "name": "ผัดไทยห่อไข่กุ้งคู่พิเศษ",
       "description": "เมนูพิเศษวันเสาร์-อาทิตย์ เพิ่มกุ้งย่างสองตัวห่อไข่บางหอม",
       "price": 115,
-      "photoUrl": "/src/assets/images/menu_pad_thai_1798698765773.jpg",
+      "photoUrl": "/api/uploads/menu_pad_thai_1798698765773.jpg",
       "type": "special",
       "available": true,
       "createdAt": 1798612591244
@@ -107,7 +107,7 @@
           "shopId": "shop01",
           "name": "ข้าวกะเพราหมูสับไข่ดาว",
           "price": 65,
-          "photoUrl": "/src/assets/images/menu_kaprao_moo_1798698765728.jpg",
+          "photoUrl": "/api/uploads/menu_kaprao_moo_1798698765728.jpg",
           "type": "daily",
           "qty": 2
         },
@@ -116,7 +116,7 @@
           "shopId": "shop01",
           "name": "ข้าวซอยไก่เชียงใหม่",
           "price": 89,
-          "photoUrl": "/src/assets/images/menu_khao_soi_1798698765102.jpg",
+          "photoUrl": "/api/uploads/menu_khao_soi_1798698765102.jpg",
           "type": "special",
           "qty": 1
         }
