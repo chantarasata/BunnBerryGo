@@ -7,15 +7,28 @@ function absoluteImageUrl(baseUrl: string, url?: string | null): string | undefi
   return `${baseUrl.replace(/\/$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-export function shopListFlex(shops: Shop[]) {
+export function shopListFlex(shops: Shop[], baseUrl = '') {
   return {
     type: 'flex' as const,
     altText: 'เลือกร้านค้า',
     contents: {
       type: 'carousel' as const,
-      contents: shops.map((shop) => ({
-        type: 'bubble' as const,
-        body: {
+      contents: shops.map((shop) => {
+        const heroUrl = absoluteImageUrl(baseUrl, shop.coverUrl);
+        return {
+          type: 'bubble' as const,
+          ...(heroUrl
+            ? {
+                hero: {
+                  type: 'image' as const,
+                  url: heroUrl,
+                  size: 'full' as const,
+                  aspectRatio: '20:13' as const,
+                  aspectMode: 'cover' as const,
+                },
+              }
+            : {}),
+          body: {
           type: 'box' as const,
           layout: 'vertical' as const,
           contents: [
@@ -45,7 +58,8 @@ export function shopListFlex(shops: Shop[]) {
             },
           ],
         },
-      })),
+        };
+      }),
     },
   };
 }
@@ -232,6 +246,135 @@ export function orderHistoryFlex(orders: Order[]) {
         },
       })),
     },
+  };
+}
+
+export function qtySelectFlex(
+  text: string,
+  items: { label: string; data: string }[],
+  quickReply?: { items: Array<{ type: 'action'; action: Record<string, string> }> }
+) {
+  const topRow = items.slice(0, 3);
+  const bottomRow = items.slice(3, 5);
+  const makeBtn = (btn: { label: string; data: string }) => ({
+    type: 'button' as const,
+    style: 'secondary' as const,
+    height: 'sm' as const,
+    flex: 1,
+    color: '#EAF5EF',
+    action: {
+      type: 'postback' as const,
+      label: btn.label.slice(0, 20),
+      data: btn.data,
+      displayText: btn.label.slice(0, 20),
+    },
+  });
+
+  const rows: Array<{
+    type: 'box';
+    layout: 'horizontal';
+    spacing: 'sm';
+    contents: ReturnType<typeof makeBtn>[];
+  }> = [];
+
+  if (topRow.length > 0) {
+    rows.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: topRow.map(makeBtn),
+    });
+  }
+  if (bottomRow.length > 0) {
+    rows.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: bottomRow.map(makeBtn),
+    });
+  }
+
+  return {
+    type: 'flex' as const,
+    altText: text,
+    contents: {
+      type: 'bubble' as const,
+      size: 'kilo' as const,
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'md' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text,
+            wrap: true,
+            size: 'sm' as const,
+            weight: 'bold' as const,
+            color: '#171918',
+          },
+          ...rows,
+        ],
+      },
+    },
+    ...(quickReply ? { quickReply } : {}),
+  };
+}
+
+export function quickActionFlex(
+  text: string,
+  items: { label: string; actionType: 'postback' | 'message'; data?: string; text?: string }[],
+  quickReply?: { items: Array<{ type: 'action'; action: Record<string, string> }> }
+) {
+  return {
+    type: 'flex' as const,
+    altText: text,
+    contents: {
+      type: 'bubble' as const,
+      size: 'kilo' as const,
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'md' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text,
+            wrap: true,
+            size: 'sm' as const,
+            color: '#171918',
+          },
+          {
+            type: 'box' as const,
+            layout: 'vertical' as const,
+            spacing: 'sm' as const,
+            contents: items.slice(0, 3).map((btn) => {
+              const isCheckout = btn.text === 'ชำระเงิน';
+              return {
+                type: 'button' as const,
+                style: isCheckout ? ('primary' as const) : ('secondary' as const),
+                height: 'sm' as const,
+                color: isCheckout ? '#068448' : '#EAF5EF',
+                action:
+                  btn.actionType === 'postback' && btn.data
+                    ? {
+                        type: 'postback' as const,
+                        label: btn.label.slice(0, 20),
+                        data: btn.data,
+                        displayText: btn.label.slice(0, 20),
+                      }
+                    : {
+                        type: 'message' as const,
+                        label: btn.label.slice(0, 20),
+                        text: btn.text || btn.label,
+                      },
+              };
+            }),
+          },
+        ],
+      },
+    },
+    ...(quickReply ? { quickReply } : {}),
   };
 }
 

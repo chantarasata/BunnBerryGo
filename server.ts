@@ -46,9 +46,12 @@ import {
   menuListFlex,
   orderHistoryFlex,
   orderSummaryFlex,
+  qtySelectFlex,
+  quickActionFlex,
   shopListFlex,
 } from './server/flexMessages.ts';
 import type {
+  LineQuickReplyItem,
   LineSimMessage,
   MenuType,
   Order,
@@ -104,6 +107,36 @@ function getLineClient() {
   });
 }
 
+function buildLineQuickReply(
+  items?: LineQuickReplyItem[]
+): line.messagingApi.QuickReply | undefined {
+  if (!items || items.length === 0) return undefined;
+  return {
+    items: items.slice(0, 13).map((item) => {
+      const label = item.label.slice(0, 20);
+      if (item.actionType === 'postback' && item.data) {
+        return {
+          type: 'action',
+          action: {
+            type: 'postback',
+            label,
+            data: item.data,
+            displayText: label,
+          },
+        };
+      }
+      return {
+        type: 'action',
+        action: {
+          type: 'message',
+          label,
+          text: item.text || label,
+        },
+      };
+    }),
+  };
+}
+
 function toLineMessages(
   messages: LineSimMessage[],
   userId: string,
@@ -112,22 +145,29 @@ function toLineMessages(
   const cleanBase = baseUrl.replace(/\/+$/, '');
   return messages
     .map((m): line.messagingApi.Message | null => {
-      if (m.kind === 'shop_carousel') return shopListFlex(getAllShops(), cleanBase);
+      const quickReply = buildLineQuickReply(m.quickReply);
+
+      if (m.kind === 'shop_carousel') {
+        const flex = shopListFlex(getAllShops(), cleanBase);
+        return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
+      }
       if (m.kind === 'menu_carousel' && m.menuItems) {
         const items = m.menuItems
           .map((mi) => getAllMenuItems().find((x) => x.itemId === mi.itemId))
           .filter((x): x is NonNullable<typeof x> => Boolean(x));
-        return menuListFlex(items, cleanBase);
+        const flex = menuListFlex(items, cleanBase);
+        return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
       }
       if (m.kind === 'cart_card') {
         const cart = getCart(userId);
         if (cart) {
           const shop = getShopById(cart.shopId);
-          return cartFlex(cart, shop?.name || 'ร้านค้า');
+          const flex = cartFlex(cart, shop?.name || 'ร้านค้า');
+          return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
         }
       }
       if (m.kind === 'order_summary' && m.orderSummary) {
-        return orderSummaryFlex(
+        const flex = orderSummaryFlex(
           {
             orderId: m.orderSummary.orderId,
             shopName: m.orderSummary.shopName,
@@ -137,11 +177,50 @@ function toLineMessages(
           },
           cleanBase
         );
+        return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
       }
       if (m.kind === 'order_history' && m.orderHistory) {
-        return orderHistoryFlex(m.orderHistory);
+        const flex = orderHistoryFlex(m.orderHistory);
+        return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
       }
-      return m.text ? { type: 'text', text: m.text } : null;
+
+      // Render quantity selection (1 ที่ - 5 ที่) as inline Flex buttons + Quick Reply
+      // so buttons always appear directly beneath the prompt on both LINE Mobile and Desktop.
+      if (
+        m.text &&
+        m.quickReply &&
+        m.quickReply.length > 0 &&
+        m.quickReply.every((q) => q.actionType === 'postback' && q.data?.startsWith('action=setQty'))
+      ) {
+        return qtySelectFlex(
+          m.text,
+          m.quickReply.map((q) => ({ label: q.label, data: q.data! })),
+          quickReply as { items: Array<{ type: 'action'; action: Record<string, string> }> } | undefined
+        ) as unknown as line.messagingApi.Message;
+      }
+
+      // Render short 2-3 action follow-ups (e.g. สั่งเมนูเพิ่ม / ดูตะกร้า / ชำระเงิน)
+      // as inline Flex buttons + Quick Reply so they remain visible under the message.
+      if (
+        m.text &&
+        m.quickReply &&
+        m.quickReply.length >= 2 &&
+        m.quickReply.length <= 3 &&
+        m.quickReply.every((q) => q.label.length <= 14)
+      ) {
+        return quickActionFlex(
+          m.text,
+          m.quickReply,
+          quickReply as { items: Array<{ type: 'action'; action: Record<string, string> }> } | undefined
+        ) as unknown as line.messagingApi.Message;
+      }
+
+      if (!m.text) return null;
+      return {
+        type: 'text',
+        text: m.text,
+        ...(quickReply ? { quickReply } : {}),
+      };
     })
     .filter((x): x is line.messagingApi.Message => Boolean(x));
 }
