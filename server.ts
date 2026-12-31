@@ -95,7 +95,7 @@ function toLineMessages(
   const cleanBase = baseUrl.replace(/\/+$/, '');
   return messages
     .map((m): line.messagingApi.Message | null => {
-      if (m.kind === 'shop_carousel') return shopListFlex(getAllShops());
+      if (m.kind === 'shop_carousel') return shopListFlex(getAllShops(), cleanBase);
       if (m.kind === 'menu_carousel' && m.menuItems) {
         const items = m.menuItems
           .map((mi) => getAllMenuItems().find((x) => x.itemId === mi.itemId))
