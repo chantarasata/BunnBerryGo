@@ -14,14 +14,16 @@ import { api, getActiveUserId } from './lib/api';
 import { StorefrontView } from './components/StorefrontView';
 import { MerchantView, type MerchantTab } from './components/MerchantView';
 import { OrdersView } from './components/OrdersView';
+import { CustomerProfileView } from './components/CustomerProfileView';
 import { CartDrawer } from './components/CartDrawer';
 import { OrderQrModal } from './components/OrderQrModal';
 
-type AppTab = 'storefront' | 'merchant' | 'orders';
+type AppTab = 'storefront' | 'orders' | 'profile' | 'merchant';
 
 const CUSTOMER_NAV: { id: AppTab; label: string }[] = [
   { id: 'storefront', label: 'สั่งอาหาร' },
   { id: 'orders', label: 'ประวัติออเดอร์' },
+  { id: 'profile', label: 'ข้อมูลลูกค้า & ที่อยู่' },
 ];
 
 const MERCHANT_NAV: { id: AppTab; label: string }[] = [
@@ -31,7 +33,7 @@ const MERCHANT_NAV: { id: AppTab; label: string }[] = [
 function getInitialTab(): AppTab {
   if (typeof window === 'undefined') return 'storefront';
   const param = new URLSearchParams(window.location.search).get('tab');
-  if (param === 'storefront' || param === 'merchant' || param === 'orders') {
+  if (param === 'storefront' || param === 'merchant' || param === 'orders' || param === 'profile') {
     return param;
   }
   return 'storefront';
@@ -334,13 +336,18 @@ export default function App() {
               <OrdersView
                 orders={orders}
                 activeUserId={activeUserId}
+                onOpenQr={(order) => setActiveQrOrder(order)}
+                onStartOrdering={() => setActiveTab('storefront')}
+              />
+            )}
+
+            {activeTab === 'profile' && (
+              <CustomerProfileView
                 customer={customer}
                 onCustomerUpdated={(updated) => {
                   setCustomer(updated);
                   showToast('บันทึกข้อมูลลูกค้าและที่อยู่จัดส่งแล้ว');
                 }}
-                onOpenQr={(order) => setActiveQrOrder(order)}
-                onStartOrdering={() => setActiveTab('storefront')}
               />
             )}
           </>
