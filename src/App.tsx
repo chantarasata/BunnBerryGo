@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ShoppingBag, X } from 'lucide-react';
+import { CheckCircle2, MessageCircle, ShoppingBag, X } from 'lucide-react';
 import type {
   Cart,
   CustomerProfile,
@@ -10,7 +10,7 @@ import type {
   OrderStatus,
   Shop,
 } from './types';
-import { api, getActiveUserId } from './lib/api';
+import { api, getActiveUserId, getLineUid } from './lib/api';
 import { StorefrontView } from './components/StorefrontView';
 import { MerchantView, type MerchantTab } from './components/MerchantView';
 import { OrdersView } from './components/OrdersView';
@@ -58,6 +58,8 @@ export default function App() {
   const [merchantTab, setMerchantTab] = useState<MerchantTab>(getInitialMerchantTab);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [authorized, setAuthorized] = useState<boolean>(() => Boolean(getLineUid()));
+  const [lineChatUrl, setLineChatUrl] = useState<string>('https://line.me/R/ti/p/@HomeBox');
 
   const [activeUserId, setActiveUserId] = useState<string>(getActiveUserId);
   const [customer, setCustomer] = useState<CustomerProfile | null>(null);
@@ -89,6 +91,21 @@ export default function App() {
   const loadBootstrap = useCallback(async () => {
     try {
       const data = await api.bootstrap();
+      if (data.lineStatus?.lineChatUrl) {
+        setLineChatUrl(data.lineStatus.lineChatUrl);
+      }
+      if (data.authorized === false || !data.userId) {
+        setAuthorized(false);
+        setActiveUserId('');
+        setCustomer(null);
+        setShops([]);
+        setMenuItems([]);
+        setCart(null);
+        setOrders([]);
+        setLoadError(null);
+        return;
+      }
+      setAuthorized(true);
       setActiveUserId(data.userId);
       setCustomer(data.customer);
       setShops(data.shops);
@@ -206,6 +223,43 @@ export default function App() {
 
   const isMerchantMode = activeTab === 'merchant';
   const navItems = isMerchantMode ? MERCHANT_NAV : CUSTOMER_NAV;
+
+  if (!loading && !authorized) {
+    return (
+      <div className="min-h-screen bg-[#f8f8f6] text-[#171918] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md bg-white border border-[#e4e6e1] rounded-xl shadow-sm p-6 sm:p-8 text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-full bg-[#eaf5ef] text-[#068448] flex items-center justify-center">
+            <MessageCircle className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold tracking-wide text-[#068448]">
+              Bunberry Delivery
+            </p>
+            <h1 className="text-xl font-semibold text-[#171918]">
+              กรุณาเข้าใช้งานผ่าน LINE
+            </h1>
+            <p className="text-sm text-[#5c635f] leading-relaxed">
+              ระบบนี้เปิดให้ใช้งานเฉพาะลูกค้าที่เข้าผ่าน LINE Official Account เท่านั้น ไม่สามารถเปิดสั่งอาหารจากเว็บเบราว์เซอร์โดยตรงได้
+            </p>
+          </div>
+          <div className="rounded-lg bg-[#f6fbf8] border border-[#c6e4d3] px-4 py-3 space-y-1">
+            <p className="text-xs text-[#5c635f]">เพิ่มเพื่อน LINE Official Account เพื่อสั่งอาหาร</p>
+            <p className="text-lg font-bold tracking-wide text-[#068448]">@HomeBox</p>
+          </div>
+          <a
+            href={lineChatUrl}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>เพิ่มเพื่อน LINE OA @HomeBox</span>
+          </a>
+          <p className="text-[11px] text-[#8b928d] leading-relaxed">
+            หลังเพิ่มเพื่อนแล้ว กรุณากดเมนูจากในแชท LINE เพื่อเข้าสู่หน้าสั่งอาหาร
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f8f6] text-[#171918]">

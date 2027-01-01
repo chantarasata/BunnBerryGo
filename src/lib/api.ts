@@ -21,38 +21,62 @@ function sanitizeUid(raw: string): string {
   return String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
 }
 
+export function isValidLineUid(raw?: string | null): boolean {
+  return Boolean(raw && /^U[0-9a-f]{16,}$/i.test(String(raw).trim()));
+}
+
+let cachedLineUid: string | null = null;
+
 /**
- * Resolves the active LINE UID (userId) silently from URL query (?uid=...)
- * or localStorage without exposing it in the UI. When captured from a LINE
- * link, the query parameter is stripped from the browser address bar.
+ * Resolves a genuine LINE UID (U...) silently from URL query (?uid=...)
+ * or localStorage without exposing it in the UI. Returns null when opened
+ * directly from a browser without coming from LINE.
  */
-export function getActiveUserId(): string {
-  if (typeof window === 'undefined') return DEFAULT_USER_ID;
+export function getLineUid(): string | null {
+  if (typeof window === 'undefined') return null;
 
   try {
     const url = new URL(window.location.href);
     const fromQuery = url.searchParams.get('uid') || url.searchParams.get('userId');
     if (fromQuery) {
       const clean = sanitizeUid(fromQuery);
-      if (clean.length >= 3) {
-        window.localStorage.setItem(UID_STORAGE_KEY, clean);
-        url.searchParams.delete('uid');
-        url.searchParams.delete('userId');
-        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
-        window.history.replaceState({}, '', nextUrl);
+      url.searchParams.delete('uid');
+      url.searchParams.delete('userId');
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+      if (isValidLineUid(clean)) {
+        cachedLineUid = clean;
+        try {
+          window.localStorage.setItem(UID_STORAGE_KEY, clean);
+        } catch {
+          // Ignore storage restrictions; cachedLineUid keeps session working
+        }
         return clean;
       }
+      cachedLineUid = null;
+      return null;
+    }
+    if (cachedLineUid && isValidLineUid(cachedLineUid)) {
+      return cachedLineUid;
     }
     const stored = window.localStorage.getItem(UID_STORAGE_KEY);
     if (stored) {
       const clean = sanitizeUid(stored);
-      if (clean.length >= 3) return clean;
+      if (isValidLineUid(clean)) {
+        cachedLineUid = clean;
+        return clean;
+      }
+      window.localStorage.removeItem(UID_STORAGE_KEY);
     }
   } catch {
-    // Fallback to default user ID if storage/history is restricted
+    // Storage/history may be restricted
   }
 
-  return DEFAULT_USER_ID;
+  return cachedLineUid;
+}
+
+export function getActiveUserId(): string {
+  return getLineUid() || '';
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {

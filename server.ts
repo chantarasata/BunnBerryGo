@@ -120,6 +120,13 @@ function getLineStatus() {
   };
 }
 
+const LINE_UID_REQUIRED_MSG =
+  'กรุณาเพิ่มเพื่อน LINE OA @HomeBox และเข้าใช้งานผ่าน LINE เท่านั้น';
+
+function isRealLineUid(raw?: string | null): boolean {
+  return Boolean(raw && /^U[0-9a-f]{16,}$/i.test(String(raw).trim()));
+}
+
 let cachedLineChatUrl: string | null = null;
 let lineBotInfoFetchedAt = 0;
 
@@ -513,6 +520,73 @@ async function handleSimulatorEvent(params: {
     const query = new URLSearchParams(params.postbackData);
     const action = query.get('action');
 
+    if (action === 'openWeb') {
+      const rawTarget = query.get('target');
+      const target: 'storefront' | 'cart' | 'orders' | 'merchant' =
+        rawTarget === 'cart' || rawTarget === 'orders' || rawTarget === 'merchant'
+          ? rawTarget
+          : 'storefront';
+      if (target === 'merchant') {
+        setState(userId, { role: 'merchant', step: null, data: {} });
+        messages.push(
+          makeBotMsg({
+            kind: 'open_web',
+            roleContext: 'merchant',
+            webLink: {
+              target: 'merchant',
+              title: 'ร้านค้าของฉัน',
+              description:
+                'กดปุ่มด้านล่างเพื่อเปิดหน้าร้านค้าของฉัน จัดการร้าน เมนู และออเดอร์ได้ทันทีบนหน้าเว็บ',
+              buttonText: 'เปิดหน้าร้านค้าของฉัน',
+            },
+          })
+        );
+      } else if (target === 'cart') {
+        setState(userId, { role: 'customer', step: null, data: {} });
+        messages.push(
+          makeBotMsg({
+            kind: 'open_web',
+            roleContext: 'customer',
+            webLink: {
+              target: 'cart',
+              title: 'ตะกร้าของฉัน',
+              description: 'กดปุ่มด้านล่างเพื่อตรวจสอบรายการอาหารในตะกร้าและดำเนินการสั่งซื้อ',
+              buttonText: 'เปิดตะกร้า / สั่งซื้อ',
+            },
+          })
+        );
+      } else if (target === 'orders') {
+        setState(userId, { role: 'customer', step: null, data: {} });
+        messages.push(
+          makeBotMsg({
+            kind: 'open_web',
+            roleContext: 'customer',
+            webLink: {
+              target: 'orders',
+              title: 'ประวัติคำสั่งซื้อ',
+              description: 'กดปุ่มด้านล่างเพื่อดูสถานะออเดอร์ แนบสลิปโอนเงิน หรือแก้ไขข้อมูลจัดส่ง',
+              buttonText: 'ดูประวัติ / แจ้งชำระเงิน',
+            },
+          })
+        );
+      } else {
+        setState(userId, { role: 'customer', step: null, data: {} });
+        messages.push(
+          makeBotMsg({
+            kind: 'open_web',
+            roleContext: 'customer',
+            webLink: {
+              target: 'storefront',
+              title: 'สั่งอาหาร',
+              description: 'กดปุ่มด้านล่างเพื่อเลือกร้านค้าและเมนูอาหารประจำวัน/เมนูพิเศษ',
+              buttonText: 'ดูเมนูอาหาร',
+            },
+          })
+        );
+      }
+      return { messages, didMutate: true };
+    }
+
     if (action === 'switchRole') {
       const role = query.get('role') === 'merchant' ? 'merchant' : 'customer';
       setState(userId, { role: role as UserRole, step: null, data: {} });
@@ -818,6 +892,7 @@ async function handleSimulatorEvent(params: {
   if (
     text === 'ฉันเป็นแม่ค้า' ||
     text === 'สลับเป็นแม่ค้า' ||
+    text === 'สำหรับแม่ค้า' ||
     text === 'ร้านค้าของฉัน' ||
     text === 'ลงทะเบียนร้านค้า' ||
     text === 'ลงทะเบียนร้าน' ||
@@ -1028,14 +1103,33 @@ async function startServer() {
   });
 
   app.get('/api/bootstrap', async (req, res) => {
-    const rawUserId = String(req.query.userId || DEFAULT_USER_ID);
-    const userId = sanitizeLineUserId(rawUserId) || DEFAULT_USER_ID;
-    // Silently initialize customer record for incoming real LINE UIDs
-    if (/^U[0-9a-f]{16,}$/i.test(userId)) {
-      ensureCustomer(userId);
-    }
+    const rawUserId = String(req.query.userId || '').trim();
+    const userId = sanitizeLineUserId(rawUserId);
     const lineChatUrl = await getLineChatUrl();
+
+    if (!isRealLineUid(userId)) {
+      res.json({
+        authorized: false,
+        userId: '',
+        customer: null,
+        shops: [],
+        menuItems: [],
+        cart: null,
+        orders: [],
+        notifications: [],
+        userState: { role: 'customer', step: null, data: {} },
+        lineStatus: {
+          ...getLineStatus(),
+          lineChatUrl,
+        },
+      });
+      return;
+    }
+
+    // Silently initialize customer record for incoming real LINE UIDs
+    ensureCustomer(userId);
     res.json({
+      authorized: true,
       userId,
       customer: getCustomerByUserId(userId),
       shops: getAllShops(),
@@ -1078,7 +1172,11 @@ async function startServer() {
         phone?: string;
       };
     };
-    const userId = sanitizeLineUserId(rawUserId || DEFAULT_USER_ID) || DEFAULT_USER_ID;
+    const userId = sanitizeLineUserId(rawUserId || '');
+    if (!isRealLineUid(userId)) {
+      res.status(403).json({ error: LINE_UID_REQUIRED_MSG });
+      return;
+    }
     if (!name || !name.trim()) {
       res.status(400).json({ error: 'กรุณากรอกชื่อ-นามสกุลผู้รับ' });
       return;
@@ -1446,35 +1544,53 @@ async function startServer() {
   });
 
   app.post('/api/cart/items', (req, res) => {
-    const { userId = DEFAULT_USER_ID, itemId, qty = 1 } = req.body as {
+    const { userId = '', itemId, qty = 1 } = req.body as {
       userId?: string;
       itemId?: string;
       qty?: number;
     };
+    const cleanUid = sanitizeLineUserId(userId);
+    if (!isRealLineUid(cleanUid)) {
+      res.status(403).json({ error: LINE_UID_REQUIRED_MSG });
+      return;
+    }
     const item = getAllMenuItems().find((m) => m.itemId === itemId);
     if (!item) {
       res.status(404).json({ error: 'ไม่พบเมนูที่เลือก' });
       return;
     }
-    const cart = addToCart(userId, item.shopId, item, Number(qty));
+    const cart = addToCart(cleanUid, item.shopId, item, Number(qty));
     res.json(cart);
   });
 
   app.patch('/api/cart/items/:itemId', (req, res) => {
-    const { userId = DEFAULT_USER_ID, qty } = req.body as { userId?: string; qty?: number };
-    const cart = updateCartQty(userId, req.params.itemId, Number(qty));
+    const { userId = '', qty } = req.body as { userId?: string; qty?: number };
+    const cleanUid = sanitizeLineUserId(userId);
+    if (!isRealLineUid(cleanUid)) {
+      res.status(403).json({ error: LINE_UID_REQUIRED_MSG });
+      return;
+    }
+    const cart = updateCartQty(cleanUid, req.params.itemId, Number(qty));
     res.json(cart);
   });
 
   app.delete('/api/cart/items/:itemId', (req, res) => {
-    const userId = String(req.query.userId || DEFAULT_USER_ID);
-    const cart = updateCartQty(userId, req.params.itemId, 0);
+    const cleanUid = sanitizeLineUserId(String(req.query.userId || ''));
+    if (!isRealLineUid(cleanUid)) {
+      res.status(403).json({ error: LINE_UID_REQUIRED_MSG });
+      return;
+    }
+    const cart = updateCartQty(cleanUid, req.params.itemId, 0);
     res.json(cart);
   });
 
   app.delete('/api/cart', (req, res) => {
-    const userId = String(req.query.userId || DEFAULT_USER_ID);
-    clearCart(userId);
+    const cleanUid = sanitizeLineUserId(String(req.query.userId || ''));
+    if (!isRealLineUid(cleanUid)) {
+      res.status(403).json({ error: LINE_UID_REQUIRED_MSG });
+      return;
+    }
+    clearCart(cleanUid);
     res.json({ ok: true });
   });
 
@@ -1498,12 +1614,17 @@ async function startServer() {
         saveAsAddress?: boolean;
         setAsDefault?: boolean;
       };
+      const cleanUid = sanitizeLineUserId(userId);
+      if (!isRealLineUid(cleanUid)) {
+        res.status(403).json({ error: LINE_UID_REQUIRED_MSG });
+        return;
+      }
       const checkoutBaseUrl = (getLineStatus().baseUrl || `${req.protocol}://${req.get('host')}`).replace(
         /\/+$/,
         ''
       );
       const order = await performCheckout(
-        userId,
+        cleanUid,
         note,
         delivery,
         Boolean(saveAsAddress),

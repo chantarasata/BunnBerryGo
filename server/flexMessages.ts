@@ -293,7 +293,15 @@ export function orderSummaryFlex(
     Partial<
       Pick<
         Order,
-        'status' | 'subtotal' | 'shippingFee' | 'deliveryType' | 'deliverySlot' | 'distanceKm' | 'delivery' | 'note'
+        | 'customerUserId'
+        | 'status'
+        | 'subtotal'
+        | 'shippingFee'
+        | 'deliveryType'
+        | 'deliverySlot'
+        | 'distanceKm'
+        | 'delivery'
+        | 'note'
       >
     >,
   baseUrl = ''
@@ -458,7 +466,9 @@ export function orderSummaryFlex(
                   action: {
                     type: 'uri' as const,
                     label: 'แจ้งการชำระเงิน/แนบสลิป',
-                    uri: `${cleanBase}/?tab=orders`,
+                    uri: `${cleanBase}/?tab=orders${
+                      order.customerUserId ? `&uid=${encodeURIComponent(order.customerUserId)}` : ''
+                    }`,
                   },
                 },
               ],
@@ -567,7 +577,9 @@ export function orderStatusUpdateFlex(order: Order, baseUrl = '') {
                   action: {
                     type: 'uri' as const,
                     label: 'ดูรายละเอียดออเดอร์',
-                    uri: `${cleanBase}/?tab=orders`,
+                    uri: `${cleanBase}/?tab=orders${
+                      order.customerUserId ? `&uid=${encodeURIComponent(order.customerUserId)}` : ''
+                    }`,
                   },
                 },
               ],
@@ -885,19 +897,19 @@ export function buildRichMenuSpecs(baseUrl = '') {
       areas: [
         {
           bounds: { x: 0, y: 0, width: 600, height: 405 },
-          action: { type: 'uri', label: 'สั่งอาหาร', uri: `${origin}/?tab=storefront` },
+          action: { type: 'postback', data: 'action=openWeb&target=storefront', displayText: 'สั่งอาหาร' },
         },
         {
           bounds: { x: 600, y: 0, width: 600, height: 405 },
-          action: { type: 'uri', label: 'ตะกร้าของฉัน', uri: `${origin}/?tab=storefront&cart=1` },
+          action: { type: 'postback', data: 'action=openWeb&target=cart', displayText: 'ตะกร้าของฉัน' },
         },
         {
           bounds: { x: 0, y: 405, width: 600, height: 405 },
-          action: { type: 'uri', label: 'ประวัติคำสั่งซื้อ', uri: `${origin}/?tab=orders` },
+          action: { type: 'postback', data: 'action=openWeb&target=orders', displayText: 'ประวัติคำสั่งซื้อ' },
         },
         {
           bounds: { x: 600, y: 405, width: 600, height: 405 },
-          action: { type: 'uri', label: 'สำหรับแม่ค้า', uri: `${origin}/?tab=merchant` },
+          action: { type: 'postback', data: 'action=openWeb&target=merchant', displayText: 'สำหรับแม่ค้า' },
         },
       ],
     },

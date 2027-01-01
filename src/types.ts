@@ -200,6 +200,7 @@ export interface LineStatus {
 }
 
 export interface BootstrapPayload {
+  authorized?: boolean;
   userId: string;
   customer: CustomerProfile | null;
   shops: Shop[];
