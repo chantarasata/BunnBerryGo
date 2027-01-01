@@ -67,7 +67,10 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(getInitialCartOpen);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [activeQrOrder, setActiveQrOrder] = useState<Order | null>(null);
-  const [returnedOrder, setReturnedOrder] = useState<Order | null>(null);
+  const [returnedOrder, setReturnedOrder] = useState<{
+    order: Order;
+    mode: 'checkout' | 'slip_uploaded';
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingCrossShopItem, setPendingCrossShopItem] = useState<{ item: MenuItem; qty: number } | null>(null);
 
@@ -162,7 +165,7 @@ export default function App() {
       const order = await api.checkout(payload);
       setCart(null);
       setCartOpen(false);
-      setReturnedOrder(order);
+      setReturnedOrder({ order, mode: 'checkout' });
       void loadBootstrap();
     } finally {
       setCheckoutBusy(false);
@@ -194,11 +197,9 @@ export default function App() {
   async function handleSubmitPaymentSlip(orderId: string, dataUrl: string) {
     const updated = await api.submitPaymentSlip(orderId, dataUrl);
     setOrders((prev) => prev.map((o) => (o.orderId === orderId ? updated : o)));
-    if (activeQrOrder?.orderId === orderId) {
-      setActiveQrOrder(updated);
-    }
-    await loadBootstrap();
-    showToast(`แนบสลิปและแจ้งชำระเงินออเดอร์ #${orderId} เรียบร้อยแล้ว`);
+    setActiveQrOrder(null);
+    setReturnedOrder({ order: updated, mode: 'slip_uploaded' });
+    void loadBootstrap();
   }
 
   const isMerchantMode = activeTab === 'merchant';
@@ -377,13 +378,17 @@ export default function App() {
         onSubmitPaymentSlip={handleSubmitPaymentSlip}
       />
 
-      {/* Checkout Completed -> Prompt user to tap X to return to LINE */}
+      {/* Checkout / Slip Upload Completed -> Prompt user to tap X to return to LINE */}
       {returnedOrder && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={`สั่งซื้อสำเร็จ ${returnedOrder.orderId}`}
+          aria-label={
+            returnedOrder.mode === 'slip_uploaded'
+              ? `อัปโหลดสลิปสำเร็จ ${returnedOrder.order.orderId}`
+              : `สั่งซื้อสำเร็จ ${returnedOrder.order.orderId}`
+          }
         >
           <div className="fixed inset-0 bg-black/50" aria-hidden="true" />
           <div className="relative z-10 w-full max-w-sm bg-white border border-[#e4e6e1] rounded-xl shadow-xl p-6 text-center space-y-4">
@@ -392,10 +397,13 @@ export default function App() {
             </div>
             <div className="space-y-1.5">
               <h3 className="text-lg font-semibold text-[#171918]">
-                สั่งซื้อสำเร็จ <span className="font-mono">#{returnedOrder.orderId}</span>
+                {returnedOrder.mode === 'slip_uploaded' ? 'อัปโหลดสลิปสำเร็จ' : 'สั่งซื้อสำเร็จ'}{' '}
+                <span className="font-mono">#{returnedOrder.order.orderId}</span>
               </h3>
               <p className="text-sm text-[#5c635f] leading-relaxed">
-                ส่งสรุปคำสั่งซื้อและ PromptPay QR ให้ทางแชท LINE เรียบร้อยแล้ว
+                {returnedOrder.mode === 'slip_uploaded'
+                  ? 'ส่งสลิปและแจ้งชำระเงินเรียบร้อยแล้ว ระบบอัปเดตสถานะให้ทางแชท LINE แล้ว'
+                  : 'ส่งสรุปคำสั่งซื้อและ PromptPay QR ให้ทางแชท LINE เรียบร้อยแล้ว'}
               </p>
             </div>
             <div className="rounded-lg bg-[#f6fbf8] border border-[#c6e4d3] px-4 py-3 text-sm font-medium text-[#068448] leading-relaxed">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, Download, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
 import type { Order } from '../types';
 import {
   formatBaht,
@@ -10,7 +10,6 @@ import {
   orderStatusMeta,
 } from '../lib/format';
 import { deliveryTypeLabel } from '../lib/shipping';
-import { downloadQrPng } from '../lib/download';
 
 interface OrderQrModalProps {
   order: Order | null;
@@ -23,7 +22,6 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
   const [slipFileName, setSlipFileName] = useState<string>('');
   const [slipError, setSlipError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [downloadingQr, setDownloadingQr] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -31,7 +29,6 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
     setSlipFileName('');
     setSlipError(null);
     setSubmitting(false);
-    setDownloadingQr(false);
   }, [order?.orderId]);
 
   if (!order) return null;
@@ -81,20 +78,6 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
       setSlipError(err instanceof Error ? err.message : 'บันทึกสลิปไม่สำเร็จ');
     } finally {
       setSubmitting(false);
-    }
-  }
-
-  async function handleDownloadQr() {
-    if (!order) return;
-    setDownloadingQr(true);
-    try {
-      await downloadQrPng({
-        url: order.qrUrl,
-        dataUrl: order.qrDataUrl,
-        filename: `promptpay-${order.orderId}.png`,
-      });
-    } finally {
-      setDownloadingQr(false);
     }
   }
 
@@ -376,28 +359,19 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
         </div>
 
         {/* Actions */}
-        <div className="px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#e4e6e1] bg-[#f8f8f6] flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            disabled={downloadingQr}
-            onClick={() => void handleDownloadQr()}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded-md hover:bg-[#f1f2ee] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>{downloadingQr ? 'กำลังดาวน์โหลด...' : 'ดาวน์โหลด QR PNG'}</span>
-          </button>
-          {order.status === 'pending_payment' && onSubmitPaymentSlip && (
+        {order.status === 'pending_payment' && onSubmitPaymentSlip && (
+          <div className="px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#e4e6e1] bg-[#f8f8f6] shrink-0">
             <button
               type="button"
               disabled={submitting}
               onClick={() => void handleConfirmPayment()}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>{submitting ? 'กำลังบันทึกสลิป...' : 'แจ้งชำระเงินแล้ว'}</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
