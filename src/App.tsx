@@ -306,6 +306,8 @@ export default function App() {
                 menuItems={menuItems}
                 cart={cart}
                 onAddToCart={handleAddToCart}
+                onOpenCart={() => setCartOpen(true)}
+                hideBottomBar={cartOpen || Boolean(activeQrOrder) || Boolean(pendingCrossShopItem)}
               />
             )}
 
@@ -340,7 +342,11 @@ export default function App() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-[#e4e6e1] bg-white mt-12">
+      <footer
+        className={`border-t border-[#e4e6e1] bg-white mt-12 ${
+          activeTab === 'storefront' ? 'pb-[calc(4.75rem+env(safe-area-inset-bottom))]' : ''
+        }`}
+      >
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#5c635f]">
           <p>Bunberry Delivery · ระบบสั่งอาหารชุมชน &amp; PromptPay</p>
         </div>
@@ -416,7 +422,11 @@ export default function App() {
       {/* Subtle Transient Toast */}
       {toast && (
         <div
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 bg-[#171918] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-lg max-w-[calc(100vw-2rem)] text-center"
+          className={`fixed left-1/2 -translate-x-1/2 z-50 bg-[#171918] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-lg max-w-[calc(100vw-2rem)] text-center ${
+            activeTab === 'storefront' && !cartOpen && !activeQrOrder && !pendingCrossShopItem
+              ? 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[max(1.25rem,env(safe-area-inset-bottom))]'
+          }`}
           role="status"
         >
           {toast}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Download, Plus, QrCode, Search, X } from 'lucide-react';
+import { ArrowRight, Download, Plus, QrCode, Search, ShoppingBag, X } from 'lucide-react';
 import type { Cart, MenuItem, MenuType, Shop } from '../types';
 import { formatBaht, formatPromptPay, getTodayWeekdayBangkok, menuTypeLabel } from '../lib/format';
 import { FoodImage } from './FoodImage';
@@ -12,6 +12,8 @@ interface StorefrontViewProps {
   menuItems: MenuItem[];
   cart: Cart | null;
   onAddToCart: (item: MenuItem, qty: number) => void;
+  onOpenCart: () => void;
+  hideBottomBar?: boolean;
 }
 
 export function StorefrontView({
@@ -19,6 +21,8 @@ export function StorefrontView({
   menuItems,
   cart,
   onAddToCart,
+  onOpenCart,
+  hideBottomBar = false,
 }: StorefrontViewProps) {
   const [selectedShopId, setSelectedShopId] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | MenuType>('all');
@@ -72,6 +76,18 @@ export function StorefrontView({
 
   const qtyInCart = (itemId: string) =>
     cart?.items.find((i) => i.itemId === itemId)?.qty || 0;
+
+  const cartCount = useMemo(
+    () => cart?.items.reduce((sum, i) => sum + i.qty, 0) || 0,
+    [cart]
+  );
+
+  const cartSubtotal = useMemo(
+    () => cart?.items.reduce((sum, i) => sum + i.price * i.qty, 0) || 0,
+    [cart]
+  );
+
+  const cartShop = cart ? shopMap.get(cart.shopId) : undefined;
 
   return (
     <div className="space-y-10 sm:space-y-16">
@@ -372,6 +388,46 @@ export function StorefrontView({
                 ปิด
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sticky Bottom Checkout Bar */}
+      {!hideBottomBar && !qrShop && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-[#e4e6e1] shadow-[0_-4px_16px_rgba(23,25,24,0.06)]">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {cartCount > 0 ? (
+                <>
+                  <p className="text-xs text-[#5c635f] truncate">
+                    {cartShop?.name ? `${cartShop.name} · ` : ''}
+                    <span className="font-mono tabular-nums font-semibold text-[#171918]">
+                      {cartCount} รายการ
+                    </span>
+                  </p>
+                  <p className="font-mono text-base font-semibold text-[#068448] tabular-nums leading-tight">
+                    {formatBaht(cartSubtotal)}
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs sm:text-sm text-[#5c635f]">
+                  ยังไม่มีรายการในตะกร้า
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onOpenCart}
+              className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                cartCount > 0
+                  ? 'bg-[#068448] text-white hover:bg-[#056b3a]'
+                  : 'bg-[#f1f2ee] text-[#171918] border border-[#e4e6e1] hover:bg-[#e6e8e3]'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>goto checkout</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
