@@ -15,7 +15,14 @@ import {
   orderStatusMeta,
   sortWeekdays,
 } from '../lib/format';
-import { DEFAULT_SHOP_LAT, DEFAULT_SHOP_LNG, deliveryTypeLabel } from '../lib/shipping';
+import {
+  DEFAULT_SHOP_LAT,
+  DEFAULT_SHOP_LNG,
+  PREORDER_SLOTS,
+  deliveryTypeLabel,
+  getEffectivePreorderSlots,
+  type PreorderSlot,
+} from '../lib/shipping';
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
 import { downloadQrPng } from '../lib/download';
@@ -67,6 +74,7 @@ export function MerchantView({
   const [newShopLng, setNewShopLng] = useState(DEFAULT_SHOP_LNG);
   const [newAllowPreorder, setNewAllowPreorder] = useState(true);
   const [newAllowInstant, setNewAllowInstant] = useState(true);
+  const [newPreorderSlots, setNewPreorderSlots] = useState<PreorderSlot[]>([...PREORDER_SLOTS]);
   const [shopFormError, setShopFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -80,7 +88,9 @@ export function MerchantView({
   const [editShopLng, setEditShopLng] = useState(DEFAULT_SHOP_LNG);
   const [editAllowPreorder, setEditAllowPreorder] = useState(true);
   const [editAllowInstant, setEditAllowInstant] = useState(true);
+  const [editPreorderSlots, setEditPreorderSlots] = useState<PreorderSlot[]>([...PREORDER_SLOTS]);
   const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
+  const [editShopIsError, setEditShopIsError] = useState(false);
   const [downloadingShopQr, setDownloadingShopQr] = useState(false);
 
   useEffect(() => {
@@ -105,7 +115,9 @@ export function MerchantView({
       setEditShopLng(currentShop.lng ?? DEFAULT_SHOP_LNG);
       setEditAllowPreorder(currentShop.allowPreorder !== false);
       setEditAllowInstant(currentShop.allowInstant !== false);
+      setEditPreorderSlots(getEffectivePreorderSlots(currentShop.preorderSlots));
       setEditShopMsg(null);
+      setEditShopIsError(false);
     }
   }, [currentShop]);
 
@@ -314,11 +326,36 @@ export function MerchantView({
     }
   }
 
+  function togglePreorderSlot(
+    current: PreorderSlot[],
+    slot: PreorderSlot,
+    isPreorderEnabled: boolean,
+    onChange: (next: PreorderSlot[]) => void,
+    onError: (msg: string) => void,
+    onClearError: () => void
+  ) {
+    if (current.includes(slot)) {
+      if (isPreorderEnabled && current.length <= 1) {
+        onError('ต้องเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา');
+        return;
+      }
+      onClearError();
+      onChange(current.filter((s) => s !== slot));
+      return;
+    }
+    onClearError();
+    onChange(PREORDER_SLOTS.filter((s) => s === slot || current.includes(s)));
+  }
+
   async function handleCreateShop(e: React.FormEvent) {
     e.preventDefault();
     setShopFormError(null);
     if (!newAllowPreorder && !newAllowInstant) {
       setShopFormError('กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
+      return;
+    }
+    if (newAllowPreorder && newPreorderSlots.length === 0) {
+      setShopFormError('กรุณาเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา');
       return;
     }
     setSaving(true);
@@ -332,6 +369,7 @@ export function MerchantView({
         lng: newShopLng,
         allowPreorder: newAllowPreorder,
         allowInstant: newAllowInstant,
+        preorderSlots: newPreorderSlots.length > 0 ? newPreorderSlots : [...PREORDER_SLOTS],
       });
       await onRefresh();
       setActiveShopId(created.shopId);
@@ -343,6 +381,7 @@ export function MerchantView({
       setNewShopLng(DEFAULT_SHOP_LNG);
       setNewAllowPreorder(true);
       setNewAllowInstant(true);
+      setNewPreorderSlots([...PREORDER_SLOTS]);
       setShowNewShop(false);
       setTab('menu');
     } catch (err) {
@@ -356,8 +395,15 @@ export function MerchantView({
     e.preventDefault();
     if (!currentShop) return;
     setEditShopMsg(null);
+    setEditShopIsError(false);
     if (!editAllowPreorder && !editAllowInstant) {
+      setEditShopIsError(true);
       setEditShopMsg('กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
+      return;
+    }
+    if (editAllowPreorder && editPreorderSlots.length === 0) {
+      setEditShopIsError(true);
+      setEditShopMsg('กรุณาเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา');
       return;
     }
     setSaving(true);
@@ -371,10 +417,13 @@ export function MerchantView({
         lng: editShopLng,
         allowPreorder: editAllowPreorder,
         allowInstant: editAllowInstant,
+        preorderSlots: editPreorderSlots.length > 0 ? editPreorderSlots : [...PREORDER_SLOTS],
       });
       await onRefresh();
-      setEditShopMsg('บันทึกข้อมูลร้าน รูปแบบการจัดส่ง พิกัด และ PromptPay เรียบร้อยแล้ว');
+      setEditShopIsError(false);
+      setEditShopMsg('บันทึกข้อมูลร้าน รูปแบบการจัดส่ง รอบพรีออเดอร์ พิกัด และ PromptPay เรียบร้อยแล้ว');
     } catch (err) {
+      setEditShopIsError(true);
       setEditShopMsg(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     } finally {
       setSaving(false);
@@ -408,6 +457,7 @@ export function MerchantView({
                   setEditShopLng(nextShop.lng ?? DEFAULT_SHOP_LNG);
                   setEditAllowPreorder(nextShop.allowPreorder !== false);
                   setEditAllowInstant(nextShop.allowInstant !== false);
+                  setEditPreorderSlots(getEffectivePreorderSlots(nextShop.preorderSlots));
                 }
               }}
               aria-label="เลือกร้านค้า"
@@ -1063,11 +1113,19 @@ export function MerchantView({
                     aria-pressed={editAllowPreorder}
                     onClick={() => {
                       if (editAllowPreorder && !editAllowInstant) {
+                        setEditShopIsError(true);
                         setEditShopMsg('ต้องเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
                         return;
                       }
                       setEditShopMsg(null);
-                      setEditAllowPreorder((prev) => !prev);
+                      setEditShopIsError(false);
+                      setEditAllowPreorder((prev) => {
+                        const next = !prev;
+                        if (next && editPreorderSlots.length === 0) {
+                          setEditPreorderSlots([...PREORDER_SLOTS]);
+                        }
+                        return next;
+                      });
                     }}
                     className={`p-3 rounded-md border text-left transition-colors cursor-pointer ${
                       editAllowPreorder
@@ -1097,10 +1155,12 @@ export function MerchantView({
                     aria-pressed={editAllowInstant}
                     onClick={() => {
                       if (editAllowInstant && !editAllowPreorder) {
+                        setEditShopIsError(true);
                         setEditShopMsg('ต้องเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
                         return;
                       }
                       setEditShopMsg(null);
+                      setEditShopIsError(false);
                       setEditAllowInstant((prev) => !prev);
                     }}
                     className={`p-3 rounded-md border text-left transition-colors cursor-pointer ${
@@ -1126,6 +1186,78 @@ export function MerchantView({
                     </p>
                   </button>
                 </div>
+
+                {editAllowPreorder && (
+                  <div className="rounded-md border border-[#e4e6e1] bg-[#f8f8f6] p-3 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-medium text-[#171918]">
+                          ช่วงเวลาพรีออเดอร์ที่เปิดรับ <span className="text-red-600">*</span>
+                        </p>
+                        <p className="text-[11px] text-[#5c635f] mt-0.5">
+                          เลือกเปิดหรือปิดได้ตามต้องการ (อย่างน้อย 1 ช่วงเวลา) · เปิดอยู่ {editPreorderSlots.length}/{PREORDER_SLOTS.length}
+                        </p>
+                      </div>
+                      {editPreorderSlots.length < PREORDER_SLOTS.length && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditShopMsg(null);
+                            setEditShopIsError(false);
+                            setEditPreorderSlots([...PREORDER_SLOTS]);
+                          }}
+                          className="text-[11px] font-medium text-[#068448] hover:underline whitespace-nowrap cursor-pointer"
+                        >
+                          เปิดทั้งหมด
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {PREORDER_SLOTS.map((slot) => {
+                        const selected = editPreorderSlots.includes(slot);
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                              togglePreorderSlot(
+                                editPreorderSlots,
+                                slot,
+                                editAllowPreorder,
+                                setEditPreorderSlots,
+                                (msg) => {
+                                  setEditShopIsError(true);
+                                  setEditShopMsg(msg);
+                                },
+                                () => {
+                                  if (editShopIsError) {
+                                    setEditShopMsg(null);
+                                    setEditShopIsError(false);
+                                  }
+                                }
+                              )
+                            }
+                            className={`px-2.5 py-2 rounded border text-xs font-medium font-mono tabular-nums flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#068448] bg-[#eaf5ef] text-[#068448]'
+                                : 'border-[#e4e6e1] bg-white text-[#5c635f] opacity-75'
+                            }`}
+                          >
+                            <span className="truncate">{slot.replace(' น.', '')}</span>
+                            <span
+                              className={`text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded shrink-0 ${
+                                selected ? 'bg-[#068448] text-white' : 'bg-[#e4e6e1] text-[#5c635f]'
+                              }`}
+                            >
+                              {selected ? 'เปิด' : 'ปิด'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="space-y-2 pt-2 border-t border-[#e4e6e1]">
                 <div>
@@ -1157,7 +1289,15 @@ export function MerchantView({
                 />
               </div>
               {editShopMsg && (
-                <p className="text-xs text-[#068448] bg-[#eaf5ef] rounded px-3 py-2">{editShopMsg}</p>
+                <p
+                  className={`text-xs rounded px-3 py-2 ${
+                    editShopIsError
+                      ? 'text-red-700 bg-red-50 border border-red-200'
+                      : 'text-[#068448] bg-[#eaf5ef]'
+                  }`}
+                >
+                  {editShopMsg}
+                </p>
               )}
               <button
                 type="submit"
@@ -1235,7 +1375,13 @@ export function MerchantView({
                       return;
                     }
                     setShopFormError(null);
-                    setNewAllowPreorder((prev) => !prev);
+                    setNewAllowPreorder((prev) => {
+                      const next = !prev;
+                      if (next && newPreorderSlots.length === 0) {
+                        setNewPreorderSlots([...PREORDER_SLOTS]);
+                      }
+                      return next;
+                    });
                   }}
                   className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
                     newAllowPreorder
@@ -1287,6 +1433,63 @@ export function MerchantView({
                   </div>
                 </button>
               </div>
+              {newAllowPreorder && (
+                <div className="rounded-md border border-[#e4e6e1] bg-[#f8f8f6] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-medium text-[#171918]">
+                      ช่วงเวลาพรีออเดอร์ (อย่างน้อย 1 ช่วง)
+                    </p>
+                    {newPreorderSlots.length < PREORDER_SLOTS.length && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShopFormError(null);
+                          setNewPreorderSlots([...PREORDER_SLOTS]);
+                        }}
+                        className="text-[11px] font-medium text-[#068448] hover:underline cursor-pointer"
+                      >
+                        เปิดทั้งหมด
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {PREORDER_SLOTS.map((slot) => {
+                      const selected = newPreorderSlots.includes(slot);
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            togglePreorderSlot(
+                              newPreorderSlots,
+                              slot,
+                              newAllowPreorder,
+                              setNewPreorderSlots,
+                              (msg) => setShopFormError(msg),
+                              () => setShopFormError(null)
+                            )
+                          }
+                          className={`px-2 py-1.5 rounded border text-[11px] font-medium font-mono tabular-nums flex items-center justify-between gap-1 transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-[#068448] bg-[#eaf5ef] text-[#068448]'
+                              : 'border-[#e4e6e1] bg-white text-[#5c635f] opacity-75'
+                          }`}
+                        >
+                          <span className="truncate">{slot.replace(' น.', '')}</span>
+                          <span
+                            className={`text-[10px] font-sans font-semibold px-1 py-0.5 rounded shrink-0 ${
+                              selected ? 'bg-[#068448] text-white' : 'bg-[#e4e6e1] text-[#5c635f]'
+                            }`}
+                          >
+                            {selected ? 'เปิด' : 'ปิด'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#171918]">

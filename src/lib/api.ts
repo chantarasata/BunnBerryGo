@@ -160,6 +160,7 @@ export const api = {
     coverUrl?: string | null;
     allowPreorder?: boolean;
     allowInstant?: boolean;
+    preorderSlots?: string[];
   }) =>
     request<Shop>('/api/shops', {
       method: 'POST',
@@ -180,6 +181,7 @@ export const api = {
         | 'coverUrl'
         | 'allowPreorder'
         | 'allowInstant'
+        | 'preorderSlots'
       >
     >
   ) =>

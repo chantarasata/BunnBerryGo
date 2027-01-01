@@ -66,9 +66,13 @@ import {
   shopListFlex,
 } from './server/flexMessages.ts';
 import {
+  PREORDER_SLOTS,
   computeShipping,
+  getEffectivePreorderSlots,
   isValidPreorderSlot,
+  sanitizePreorderSlots,
   type DeliveryType,
+  type PreorderSlot,
 } from './src/lib/shipping.ts';
 import type {
   LineQuickReplyItem,
@@ -415,8 +419,14 @@ async function performCheckout(
   if (normalizedType === 'instant' && !shopAllowsInstant) {
     throw new Error('ร้านนี้ปิดให้บริการจัดส่งทันทีชั่วคราว');
   }
-  if (normalizedType === 'preorder' && !isValidPreorderSlot(deliverySlot)) {
-    throw new Error('กรุณาเลือกช่วงเวลาจัดส่งสำหรับพรีออเดอร์');
+  if (normalizedType === 'preorder') {
+    if (!isValidPreorderSlot(deliverySlot)) {
+      throw new Error('กรุณาเลือกช่วงเวลาจัดส่งสำหรับพรีออเดอร์');
+    }
+    const enabledSlots = getEffectivePreorderSlots(shop.preorderSlots);
+    if (!enabledSlots.includes(deliverySlot as PreorderSlot)) {
+      throw new Error('ช่วงเวลาพรีออเดอร์ที่เลือกปิดรับแล้ว กรุณาเลือกช่วงเวลาอื่น');
+    }
   }
   if (normalizedType === 'instant' && !normalizedDelivery) {
     throw new Error('กรุณาปักหมุดที่อยู่จัดส่งเพื่อคำนวณค่าขนส่งแบบส่งทันที');
@@ -1318,6 +1328,7 @@ async function startServer() {
       coverUrl,
       allowPreorder,
       allowInstant,
+      preorderSlots,
     } = req.body as {
       ownerUserId?: string;
       name?: string;
@@ -1329,6 +1340,7 @@ async function startServer() {
       coverUrl?: string | null;
       allowPreorder?: boolean;
       allowInstant?: boolean;
+      preorderSlots?: string[];
     };
     const cleanOwnerUserId = sanitizeLineUserId(ownerUserId) || DEFAULT_USER_ID;
     if (!name || !name.trim()) {
@@ -1346,6 +1358,13 @@ async function startServer() {
       res.status(400).json({ error: 'กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)' });
       return;
     }
+    const sanitizedSlots =
+      preorderSlots !== undefined ? sanitizePreorderSlots(preorderSlots) : [...PREORDER_SLOTS];
+    if (nextAllowPreorder && sanitizedSlots.length === 0) {
+      res.status(400).json({ error: 'กรุณาเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา' });
+      return;
+    }
+    const nextPreorderSlots = sanitizedSlots.length > 0 ? sanitizedSlots : [...PREORDER_SLOTS];
     ensureCustomer(cleanOwnerUserId);
     const parsedLat = lat !== undefined ? Number(lat) : undefined;
     const parsedLng = lng !== undefined ? Number(lng) : undefined;
@@ -1355,6 +1374,7 @@ async function startServer() {
       lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
       allowPreorder: nextAllowPreorder,
       allowInstant: nextAllowInstant,
+      preorderSlots: nextPreorderSlots,
     });
     try {
       const qr = await generateShopPromptPayQR(shop.shopId, cleanPP);
@@ -1377,6 +1397,7 @@ async function startServer() {
       coverUrl,
       allowPreorder,
       allowInstant,
+      preorderSlots,
     } = req.body as {
       userId?: string;
       name?: string;
@@ -1388,6 +1409,7 @@ async function startServer() {
       coverUrl?: string | null;
       allowPreorder?: boolean;
       allowInstant?: boolean;
+      preorderSlots?: string[];
     };
     const existing = getShopById(req.params.shopId);
     if (!existing) {
@@ -1409,6 +1431,16 @@ async function startServer() {
       res.status(400).json({ error: 'กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)' });
       return;
     }
+    const candidateSlots =
+      preorderSlots !== undefined
+        ? sanitizePreorderSlots(preorderSlots)
+        : getEffectivePreorderSlots(existing.preorderSlots);
+    if (nextAllowPreorder && candidateSlots.length === 0) {
+      res.status(400).json({ error: 'กรุณาเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา' });
+      return;
+    }
+    const nextPreorderSlots =
+      candidateSlots.length > 0 ? candidateSlots : getEffectivePreorderSlots(existing.preorderSlots);
     let cleanPP: string | undefined;
     if (promptpayId !== undefined) {
       cleanPP = sanitizePromptPayId(promptpayId);
@@ -1440,6 +1472,7 @@ async function startServer() {
       coverUrl,
       allowPreorder: nextAllowPreorder,
       allowInstant: nextAllowInstant,
+      preorderSlots: nextPreorderSlots,
     });
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบร้านค้า' });

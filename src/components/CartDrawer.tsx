@@ -9,6 +9,8 @@ import {
   PREORDER_SHIPPING_FEE,
   PREORDER_SLOTS,
   computeShipping,
+  getEffectivePreorderSlots,
+  type PreorderSlot,
 } from '../lib/shipping';
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
@@ -106,6 +108,10 @@ export function CartDrawer({
 
   const allowPreorder = shop?.allowPreorder !== false;
   const allowInstant = shop?.allowInstant !== false;
+  const availablePreorderSlots = useMemo(
+    () => getEffectivePreorderSlots(shop?.preorderSlots),
+    [shop?.preorderSlots]
+  );
 
   useEffect(() => {
     if (deliveryType === 'preorder' && !allowPreorder && allowInstant) {
@@ -114,6 +120,12 @@ export function CartDrawer({
       setDeliveryType('preorder');
     }
   }, [allowPreorder, allowInstant, deliveryType, shop?.shopId]);
+
+  useEffect(() => {
+    if (!availablePreorderSlots.includes(deliverySlot as PreorderSlot)) {
+      setDeliverySlot(availablePreorderSlots[0] || PREORDER_SLOTS[0]);
+    }
+  }, [availablePreorderSlots, deliverySlot]);
 
   if (!open) return null;
 
@@ -145,6 +157,10 @@ export function CartDrawer({
 
     if (deliveryType === 'preorder' && !allowPreorder) {
       setError('ร้านนี้ปิดให้บริการจัดส่งแบบพรีออเดอร์ชั่วคราว');
+      return;
+    }
+    if (deliveryType === 'preorder' && !availablePreorderSlots.includes(deliverySlot as PreorderSlot)) {
+      setError('ช่วงเวลาพรีออเดอร์ที่เลือกปิดรับแล้ว กรุณาเลือกช่วงเวลาอื่น');
       return;
     }
     if (deliveryType === 'instant' && !allowInstant) {
@@ -402,9 +418,14 @@ export function CartDrawer({
 
                 {deliveryType === 'preorder' ? (
                   <div className="rounded-md border border-[#e4e6e1] bg-[#f8f8f6] p-3 space-y-2">
-                    <p className="text-xs font-medium text-[#171918]">เลือกรอบเวลาจัดส่ง (พรีออเดอร์)</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      {PREORDER_SLOTS.map((slot) => {
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-[#171918]">เลือกรอบเวลาจัดส่ง (พรีออเดอร์)</p>
+                      <span className="text-[11px] text-[#5c635f]">
+                        เปิดรับ {availablePreorderSlots.length} ช่วงเวลา
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {availablePreorderSlots.map((slot) => {
                         const selected = deliverySlot === slot;
                         return (
                           <button

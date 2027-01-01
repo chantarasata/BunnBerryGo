@@ -19,6 +19,7 @@ export interface Shop {
   coverUrl?: string | null;
   allowPreorder?: boolean;
   allowInstant?: boolean;
+  preorderSlots?: string[];
   createdAt: number;
 }
 

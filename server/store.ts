@@ -15,6 +15,11 @@ import type {
   UserRole,
   UserState,
 } from '../src/types.ts';
+import {
+  PREORDER_SLOTS,
+  getEffectivePreorderSlots,
+  sanitizePreorderSlots,
+} from '../src/lib/shipping.ts';
 
 interface DatabaseSchema {
   shops: Record<string, Shop>;
@@ -348,10 +353,11 @@ function save() {
 function normalizeShopDeliveryFlags(shop: Shop): Shop {
   const allowPreorder = shop.allowPreorder !== false;
   const allowInstant = shop.allowInstant !== false;
+  const preorderSlots = getEffectivePreorderSlots(shop.preorderSlots);
   if (!allowPreorder && !allowInstant) {
-    return { ...shop, allowPreorder: true, allowInstant: false };
+    return { ...shop, allowPreorder: true, allowInstant: false, preorderSlots };
   }
-  return { ...shop, allowPreorder, allowInstant };
+  return { ...shop, allowPreorder, allowInstant, preorderSlots };
 }
 
 // Shops
@@ -367,11 +373,16 @@ export function createShop(
     lng?: number;
     allowPreorder?: boolean;
     allowInstant?: boolean;
+    preorderSlots?: string[];
   }
 ): Shop {
   const shopId = nanoid(6);
   const rawAllowPreorder = location?.allowPreorder !== false;
   const rawAllowInstant = location?.allowInstant !== false;
+  const sanitizedSlots =
+    location?.preorderSlots !== undefined
+      ? sanitizePreorderSlots(location.preorderSlots)
+      : [...PREORDER_SLOTS];
   const shop: Shop = normalizeShopDeliveryFlags({
     shopId,
     name: name.trim(),
@@ -384,6 +395,7 @@ export function createShop(
     coverUrl: coverUrl || null,
     allowPreorder: rawAllowPreorder,
     allowInstant: rawAllowInstant,
+    preorderSlots: sanitizedSlots.length > 0 ? sanitizedSlots : [...PREORDER_SLOTS],
     createdAt: Date.now(),
   });
   db.shops[shopId] = shop;
@@ -406,6 +418,7 @@ export function updateShop(
       | 'coverUrl'
       | 'allowPreorder'
       | 'allowInstant'
+      | 'preorderSlots'
     >
   >
 ): Shop | null {
@@ -415,6 +428,10 @@ export function updateShop(
     patch.allowPreorder !== undefined ? Boolean(patch.allowPreorder) : existing.allowPreorder !== false;
   const nextAllowInstant =
     patch.allowInstant !== undefined ? Boolean(patch.allowInstant) : existing.allowInstant !== false;
+  const nextPreorderSlots =
+    patch.preorderSlots !== undefined
+      ? sanitizePreorderSlots(patch.preorderSlots)
+      : getEffectivePreorderSlots(existing.preorderSlots);
   db.shops[shopId] = normalizeShopDeliveryFlags({
     ...existing,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
@@ -427,6 +444,8 @@ export function updateShop(
     ...(patch.coverUrl !== undefined ? { coverUrl: patch.coverUrl } : {}),
     allowPreorder: nextAllowPreorder,
     allowInstant: nextAllowInstant,
+    preorderSlots:
+      nextPreorderSlots.length > 0 ? nextPreorderSlots : getEffectivePreorderSlots(existing.preorderSlots),
   });
   save();
   return db.shops[shopId];

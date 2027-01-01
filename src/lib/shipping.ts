@@ -9,16 +9,42 @@ export const DEFAULT_SHOP_LAT = 13.7795;
 export const DEFAULT_SHOP_LNG = 100.5449;
 
 export const PREORDER_SLOTS = [
-  '07:00 - 08:00 น.',
+  '06:00 - 07:00 น.',
   '08:00 - 09:00 น.',
   '11:00 - 12:00 น.',
   '12:00 - 13:00 น.',
+  '16:00 - 17:00 น.',
+  '17:00 - 18:00 น.',
 ] as const;
 
 export type PreorderSlot = (typeof PREORDER_SLOTS)[number];
 
 export function isValidPreorderSlot(slot: unknown): slot is PreorderSlot {
   return typeof slot === 'string' && (PREORDER_SLOTS as readonly string[]).includes(slot);
+}
+
+/**
+ * Filter, deduplicate, and order an arbitrary array of slots against PREORDER_SLOTS.
+ */
+export function sanitizePreorderSlots(raw: unknown): PreorderSlot[] {
+  if (!Array.isArray(raw)) return [];
+  const selected = new Set<string>();
+  for (const item of raw) {
+    if (isValidPreorderSlot(item)) {
+      selected.add(item);
+    }
+  }
+  return PREORDER_SLOTS.filter((slot) => selected.has(slot));
+}
+
+/**
+ * Effective enabled preorder slots for a shop, defaulting to all slots
+ * for legacy shops that have not configured specific slots yet.
+ */
+export function getEffectivePreorderSlots(raw?: string[] | null): PreorderSlot[] {
+  if (!Array.isArray(raw)) return [...PREORDER_SLOTS];
+  const valid = sanitizePreorderSlots(raw);
+  return valid.length > 0 ? valid : [...PREORDER_SLOTS];
 }
 
 /**

@@ -13,7 +13,15 @@
       "addressText": "ซอยอารีย์ 2 ถนนพหลโยธิน เขตพญาไท กรุงเทพฯ",
       "promptpayQrUrl": "/api/qr/shop-shop01.png",
       "allowPreorder": true,
-      "allowInstant": true
+      "allowInstant": true,
+      "preorderSlots": [
+        "06:00 - 07:00 น.",
+        "08:00 - 09:00 น.",
+        "11:00 - 12:00 น.",
+        "12:00 - 13:00 น.",
+        "16:00 - 17:00 น.",
+        "17:00 - 18:00 น."
+      ]
     },
     "shop02": {
       "shopId": "shop02",
