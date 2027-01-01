@@ -238,10 +238,18 @@ export const api = {
     });
   },
 
-  updateOrderStatus: (orderId: string, status: OrderStatus) =>
+  updateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    deliveryProofDataUrl?: string | null
+  ) =>
     request<Order>(`/api/orders/${orderId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status, userId: getActiveUserId() }),
+      body: JSON.stringify({
+        status,
+        userId: getActiveUserId(),
+        ...(deliveryProofDataUrl ? { deliveryProofDataUrl } : {}),
+      }),
     }),
 
   submitPaymentSlip: (orderId: string, dataUrl: string) =>

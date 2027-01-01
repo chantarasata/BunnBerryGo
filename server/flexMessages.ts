@@ -441,6 +441,10 @@ export function orderSummaryFlex(
 export function orderStatusUpdateFlex(order: Order, baseUrl = '') {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const statusMeta = statusDisplayMeta(order.status);
+  const proofUrl =
+    order.status === 'completed' && order.deliveryProofUrl
+      ? absoluteImageUrl(cleanBase, order.deliveryProofUrl)
+      : null;
   const itemLines = order.items.map((i) => ({
     type: 'text' as const,
     text: `- ${i.name} x${i.qty}`,
@@ -454,6 +458,17 @@ export function orderStatusUpdateFlex(order: Order, baseUrl = '') {
     altText: `อัปเดตสถานะออเดอร์ #${order.orderId}: ${statusMeta.label}`,
     contents: {
       type: 'bubble' as const,
+      ...(proofUrl
+        ? {
+            hero: {
+              type: 'image' as const,
+              url: proofUrl,
+              size: 'full' as const,
+              aspectRatio: '4:3' as const,
+              aspectMode: 'cover' as const,
+            },
+          }
+        : {}),
       body: {
         type: 'box' as const,
         layout: 'vertical' as const,

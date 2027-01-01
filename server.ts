@@ -1487,7 +1487,11 @@ async function startServer() {
 
   app.patch('/api/orders/:orderId/status', async (req, res) => {
     const allowed: OrderStatus[] = ['pending_payment', 'paid', 'preparing', 'completed'];
-    const { status, userId } = req.body as { status?: OrderStatus; userId?: string };
+    const { status, userId, deliveryProofDataUrl } = req.body as {
+      status?: OrderStatus;
+      userId?: string;
+      deliveryProofDataUrl?: string | null;
+    };
     if (!status || !allowed.includes(status)) {
       res.status(400).json({ error: 'สถานะออเดอร์ไม่ถูกต้อง' });
       return;
@@ -1505,13 +1509,35 @@ async function startServer() {
         return;
       }
     }
+
+    let deliveryProofUrl: string | undefined;
+    if (status === 'completed' && deliveryProofDataUrl && typeof deliveryProofDataUrl === 'string') {
+      const match = deliveryProofDataUrl.match(
+        /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/
+      );
+      if (!match) {
+        res.status(400).json({ error: 'รองรับเฉพาะไฟล์รูปหลักฐาน PNG, JPG หรือ WEBP เท่านั้น' });
+        return;
+      }
+      const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length > 5 * 1024 * 1024) {
+        res.status(400).json({ error: 'ขนาดไฟล์รูปหลักฐานต้องไม่เกิน 5 MB' });
+        return;
+      }
+      const safeOrderId = req.params.orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+      const filename = `proof-${safeOrderId}-${nanoid(6)}.${ext}`;
+      fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
+      deliveryProofUrl = `/api/uploads/${filename}`;
+    }
+
     const previousStatus = existingOrder.status;
-    const updated = updateOrderStatus(req.params.orderId, status);
+    const updated = updateOrderStatus(req.params.orderId, status, deliveryProofUrl);
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
       return;
     }
-    if (previousStatus !== updated.status) {
+    if (previousStatus !== updated.status || deliveryProofUrl) {
       const baseUrl = (getLineStatus().baseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
       await pushCustomerOrderMessage(updated, 'status_changed', baseUrl);
     }

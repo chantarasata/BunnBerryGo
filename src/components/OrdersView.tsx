@@ -617,7 +617,9 @@ export function OrdersView({
                   >
                     <QrCode className="w-3.5 h-3.5" />
                     <span>
-                      {order.paymentSlipUrl
+                      {order.deliveryProofUrl
+                        ? 'ดูรายละเอียด / หลักฐานส่งของ'
+                        : order.paymentSlipUrl
                         ? 'ดู QR / สลิปโอนเงิน'
                         : order.status === 'pending_payment'
                         ? 'แนบสลิป / แจ้งชำระเงิน'

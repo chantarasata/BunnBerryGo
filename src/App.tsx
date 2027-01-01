@@ -169,16 +169,25 @@ export default function App() {
     }
   }
 
-  async function handleUpdateOrderStatus(orderId: string, status: OrderStatus) {
+  async function handleUpdateOrderStatus(
+    orderId: string,
+    status: OrderStatus,
+    deliveryProofDataUrl?: string | null
+  ) {
     try {
-      const updated = await api.updateOrderStatus(orderId, status);
+      const updated = await api.updateOrderStatus(orderId, status, deliveryProofDataUrl);
       setOrders((prev) => prev.map((o) => (o.orderId === orderId ? updated : o)));
       if (activeQrOrder?.orderId === orderId) {
         setActiveQrOrder(updated);
       }
-      showToast(`อัปเดตสถานะออเดอร์ #${orderId} เรียบร้อย`);
+      showToast(
+        status === 'completed'
+          ? `บันทึกการจัดส่งสำเร็จออเดอร์ #${orderId} เรียบร้อย`
+          : `อัปเดตสถานะออเดอร์ #${orderId} เรียบร้อย`
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'อัปเดตสถานะไม่สำเร็จ');
+      throw err;
     }
   }
 

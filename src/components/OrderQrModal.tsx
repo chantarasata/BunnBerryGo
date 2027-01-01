@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, Download, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
 import type { Order } from '../types';
 import {
   formatBaht,
@@ -235,6 +235,37 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
               {order.paidAt && (
                 <p className="text-[11px] text-[#5c635f]">
                   แจ้งชำระเงินเมื่อ {formatThaiDateTime(order.paidAt)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Saved Delivery Proof Preview (after order marked completed) */}
+          {order.deliveryProofUrl && (
+            <div className="space-y-2 rounded-md border border-[#c6e4d3] bg-[#f6fbf8] p-3.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#068448]">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>หลักฐานการจัดส่ง</span>
+                </span>
+                <a
+                  href={order.deliveryProofUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#068448] font-medium hover:underline"
+                >
+                  <span>เปิดขนาดเต็ม</span>
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              </div>
+              <img
+                src={order.deliveryProofUrl}
+                alt={`หลักฐานการจัดส่งออเดอร์ ${order.orderId}`}
+                className="w-full max-h-60 object-contain rounded bg-white border border-[#e4e6e1]"
+              />
+              {order.deliveredAt && (
+                <p className="text-[11px] text-[#5c635f]">
+                  จัดส่งสำเร็จเมื่อ {formatThaiDateTime(order.deliveredAt)}
                 </p>
               )}
             </div>

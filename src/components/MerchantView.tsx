@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Download, ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
+import { Calendar, Camera, Download, ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
 import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
 import { api } from '../lib/api';
 import {
@@ -29,7 +29,11 @@ interface MerchantViewProps {
   initialTab?: MerchantTab;
   onRefresh: () => Promise<void>;
   onOpenQr: (order: Order) => void;
-  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onUpdateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+    deliveryProofDataUrl?: string | null
+  ) => Promise<void>;
 }
 
 export function MerchantView({
@@ -108,6 +112,14 @@ export function MerchantView({
   const [itemError, setItemError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
+
+  // Delivery proof modal state (when marking order completed)
+  const [completingOrder, setCompletingOrder] = useState<Order | null>(null);
+  const [proofDataUrl, setProofDataUrl] = useState<string | null>(null);
+  const [proofFileName, setProofFileName] = useState('');
+  const [proofError, setProofError] = useState<string | null>(null);
+  const [completingBusy, setCompletingBusy] = useState(false);
+  const proofInputRef = useRef<HTMLInputElement>(null);
 
   const shopMenu = useMemo(
     () => (currentShop ? menuItems.filter((m) => m.shopId === currentShop.shopId) : []),
@@ -189,6 +201,60 @@ export function MerchantView({
       setItemError(err instanceof Error ? err.message : 'อัปโหลดรูปไม่สำเร็จ');
     } finally {
       setUploading(false);
+    }
+  }
+
+  function openCompleteModal(order: Order) {
+    setCompletingOrder(order);
+    setProofDataUrl(null);
+    setProofFileName('');
+    setProofError(null);
+  }
+
+  function closeCompleteModal() {
+    if (completingBusy) return;
+    setCompletingOrder(null);
+    setProofDataUrl(null);
+    setProofFileName('');
+    setProofError(null);
+  }
+
+  function handleProofFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProofError(null);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setProofError('รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WEBP เท่านั้น');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProofError('ขนาดไฟล์รูปภาพต้องไม่เกิน 5 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setProofDataUrl(String(reader.result || ''));
+      setProofFileName(file.name);
+    };
+    reader.onerror = () => setProofError('ไม่สามารถอ่านไฟล์รูปภาพได้');
+    reader.readAsDataURL(file);
+  }
+
+  async function handleConfirmComplete(e: React.FormEvent) {
+    e.preventDefault();
+    if (!completingOrder) return;
+    setProofError(null);
+    setCompletingBusy(true);
+    try {
+      await onUpdateOrderStatus(completingOrder.orderId, 'completed', proofDataUrl);
+      setCompletingOrder(null);
+      setProofDataUrl(null);
+      setProofFileName('');
+    } catch (err) {
+      setProofError(err instanceof Error ? err.message : 'บันทึกการจัดส่งไม่สำเร็จ');
+    } finally {
+      setCompletingBusy(false);
     }
   }
 
@@ -611,6 +677,17 @@ export function MerchantView({
                                   </button>
                                 </p>
                               )}
+                              {order.deliveryProofUrl && (
+                                <p className="text-[11px] text-[#068448] mt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenQr(order)}
+                                    className="hover:underline cursor-pointer"
+                                  >
+                                    มีรูปหลักฐานส่งของ · ดูรูป
+                                  </button>
+                                </p>
+                              )}
                             </td>
                             <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-2">
@@ -620,12 +697,24 @@ export function MerchantView({
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#171918] border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] cursor-pointer"
                                 >
                                   <QrCode className="w-3.5 h-3.5" />
-                                  <span>{order.paymentSlipUrl ? 'ดู QR / สลิป' : 'QR'}</span>
+                                  <span>
+                                    {order.deliveryProofUrl
+                                      ? 'ดูรายละเอียด / หลักฐาน'
+                                      : order.paymentSlipUrl
+                                      ? 'ดู QR / สลิป'
+                                      : 'QR'}
+                                  </span>
                                 </button>
                                 {meta.next && (
                                   <button
                                     type="button"
-                                    onClick={() => void onUpdateOrderStatus(order.orderId, meta.next!)}
+                                    onClick={() => {
+                                      if (meta.next === 'completed') {
+                                        openCompleteModal(order);
+                                      } else {
+                                        void onUpdateOrderStatus(order.orderId, meta.next!);
+                                      }
+                                    }}
                                     className="px-3 py-1.5 text-xs font-medium text-white bg-[#068448] rounded hover:bg-[#056b3a] cursor-pointer"
                                   >
                                     {meta.nextLabel}
@@ -1108,6 +1197,111 @@ export function MerchantView({
                 className="px-5 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
               >
                 {saving ? 'กำลังบันทึก...' : 'บันทึกเมนู'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Mark Order Completed with Optional Delivery Proof Photo */}
+      {completingOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="fixed inset-0 bg-black/40" onClick={closeCompleteModal} aria-hidden="true" />
+          <form
+            onSubmit={handleConfirmComplete}
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-semibold text-[#171918]">
+                  ยืนยันการจัดส่งสำเร็จ #{completingOrder.orderId}
+                </h3>
+                <p className="text-xs text-[#5c635f] mt-0.5">
+                  สามารถถ่ายหรือเลือกรูปภาพหลักฐานการส่งอาหารแนบให้ลูกค้าได้
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeCompleteModal}
+                disabled={completingBusy}
+                className="p-1 text-[#5c635f] hover:text-[#171918] cursor-pointer"
+                aria-label="ปิด"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#171918]">
+                รูปภาพหลักฐานการจัดส่ง (ไม่บังคับ)
+              </label>
+              <input
+                ref={proofInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                capture="environment"
+                onChange={handleProofFileChange}
+                className="hidden"
+              />
+              {proofDataUrl ? (
+                <div className="space-y-2 rounded-md border border-[#c6e4d3] bg-[#f6fbf8] p-3">
+                  <img
+                    src={proofDataUrl}
+                    alt="ตัวอย่างรูปหลักฐานการจัดส่ง"
+                    className="w-full max-h-60 object-contain rounded bg-white border border-[#e4e6e1]"
+                  />
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate text-[#5c635f]">{proofFileName || 'รูปหลักฐานการจัดส่ง'}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProofDataUrl(null);
+                        setProofFileName('');
+                      }}
+                      className="inline-flex items-center gap-1 text-[#5c635f] hover:text-red-600 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบรูป</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => proofInputRef.current?.click()}
+                  className="w-full py-6 px-4 border border-dashed border-[#068448]/60 bg-[#f6fbf8] rounded-md flex flex-col items-center justify-center gap-1.5 text-center hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                >
+                  <Camera className="w-6 h-6 text-[#068448]" />
+                  <span className="text-xs font-medium text-[#068448]">
+                    ถ่ายรูป / เลือกรูปหลักฐานการจัดส่ง
+                  </span>
+                  <span className="text-[11px] text-[#5c635f]">
+                    รองรับ PNG, JPG, WEBP (ไม่เกิน 5 MB)
+                  </span>
+                </button>
+              )}
+              {proofError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                  {proofError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={closeCompleteModal}
+                disabled={completingBusy}
+                className="px-4 py-2 text-sm font-medium text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={completingBusy}
+                className="px-5 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
+              >
+                {completingBusy ? 'กำลังบันทึก...' : 'ยืนยันส่งแล้ว'}
               </button>
             </div>
           </form>

@@ -621,12 +621,24 @@ export function getOrderById(orderId: string): Order | null {
   return db.orders[orderId] || null;
 }
 
-export function updateOrderStatus(orderId: string, status: OrderStatus): Order | null {
+export function updateOrderStatus(
+  orderId: string,
+  status: OrderStatus,
+  deliveryProofUrl?: string | null
+): Order | null {
   const existing = db.orders[orderId];
   if (!existing) return null;
   existing.status = status;
   if (status === 'paid' && !existing.paidAt) {
     existing.paidAt = Date.now();
+  }
+  if (status === 'completed') {
+    if (!existing.deliveredAt) {
+      existing.deliveredAt = Date.now();
+    }
+    if (deliveryProofUrl) {
+      existing.deliveryProofUrl = deliveryProofUrl;
+    }
   }
   save();
   return existing;

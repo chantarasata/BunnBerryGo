@@ -99,6 +99,8 @@ export interface Order {
   qrDataUrl?: string;
   paymentSlipUrl?: string | null;
   paidAt?: number;
+  deliveryProofUrl?: string | null;
+  deliveredAt?: number | null;
   note?: string;
   status: OrderStatus;
   createdAt: number;
