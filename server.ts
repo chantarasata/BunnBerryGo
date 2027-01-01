@@ -940,6 +940,14 @@ async function startServer() {
       res.status(404).json({ error: 'QR code not found' });
       return;
     }
+    const shouldDownload = req.query.download === '1' || req.query.download === 'true';
+    if (shouldDownload) {
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.download(filePath, safeName);
+      return;
+    }
     res.sendFile(filePath);
   });
 

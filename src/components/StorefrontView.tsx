@@ -3,6 +3,7 @@ import { ArrowRight, Download, Plus, QrCode, Search, X } from 'lucide-react';
 import type { Cart, MenuItem, MenuType, Shop } from '../types';
 import { formatBaht, formatPromptPay, getTodayWeekdayBangkok, menuTypeLabel } from '../lib/format';
 import { FoodImage } from './FoodImage';
+import { downloadQrPng } from '../lib/download';
 
 const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
 
@@ -23,6 +24,7 @@ export function StorefrontView({
   const [typeFilter, setTypeFilter] = useState<'all' | MenuType>('all');
   const [query, setQuery] = useState('');
   const [qrShop, setQrShop] = useState<Shop | null>(null);
+  const [downloadingQr, setDownloadingQr] = useState(false);
 
   const todayWeekday = getTodayWeekdayBangkok();
 
@@ -346,14 +348,22 @@ export function StorefrontView({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2">
-              <a
-                href={qrShop.promptpayQrUrl}
-                download={`promptpay-shop-${qrShop.shopId}.png`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a]"
+              <button
+                type="button"
+                disabled={downloadingQr}
+                onClick={() => {
+                  if (!qrShop.promptpayQrUrl) return;
+                  setDownloadingQr(true);
+                  void downloadQrPng({
+                    url: qrShop.promptpayQrUrl,
+                    filename: `promptpay-shop-${qrShop.shopId}.png`,
+                  }).finally(() => setDownloadingQr(false));
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>ดาวน์โหลด QR</span>
-              </a>
+                <span>{downloadingQr ? 'กำลังดาวน์โหลด...' : 'ดาวน์โหลด QR PNG'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setQrShop(null)}

@@ -18,6 +18,7 @@ import {
 import { DEFAULT_SHOP_LAT, DEFAULT_SHOP_LNG, deliveryTypeLabel } from '../lib/shipping';
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
+import { downloadQrPng } from '../lib/download';
 
 export type MerchantTab = 'orders' | 'menu' | 'shop';
 
@@ -75,6 +76,7 @@ export function MerchantView({
   const [editShopLat, setEditShopLat] = useState(DEFAULT_SHOP_LAT);
   const [editShopLng, setEditShopLng] = useState(DEFAULT_SHOP_LNG);
   const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
+  const [downloadingShopQr, setDownloadingShopQr] = useState(false);
 
   useEffect(() => {
     if (initialTab) {
@@ -990,14 +992,22 @@ export function MerchantView({
                         ระบบสร้างอัตโนมัติทันทีที่บันทึก PromptPay ใช้แสดงให้ลูกค้าดูและสแกนจ่ายได้ทันที
                       </p>
                     </div>
-                    <a
-                      href={currentShop.promptpayQrUrl}
-                      download={`promptpay-shop-${currentShop.shopId}.png`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f1f2ee]"
+                    <button
+                      type="button"
+                      disabled={downloadingShopQr}
+                      onClick={() => {
+                        if (!currentShop.promptpayQrUrl) return;
+                        setDownloadingShopQr(true);
+                        void downloadQrPng({
+                          url: currentShop.promptpayQrUrl,
+                          filename: `promptpay-shop-${currentShop.shopId}.png`,
+                        }).finally(() => setDownloadingShopQr(false));
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] disabled:opacity-60 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5 text-[#068448]" />
-                      <span>ดาวน์โหลด QR ร้าน (PNG)</span>
-                    </a>
+                      <span>{downloadingShopQr ? 'กำลังดาวน์โหลด...' : 'ดาวน์โหลด QR ร้าน (PNG)'}</span>
+                    </button>
                   </div>
                 </div>
               )}
