@@ -74,3 +74,18 @@ export function orderStatusMeta(status: OrderStatus): { label: string; textClass
 export function isToday(ts: number): boolean {
   return new Date(ts).toDateString() === new Date().toDateString();
 }
+
+export function openStreetMapUrl(lat: number, lng: number): string {
+  return `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(6)}/${lng.toFixed(6)}`;
+}
+
+export function formatPhone(raw?: string): string {
+  const digits = String(raw || '').replace(/[^\d]/g, '');
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  if (digits.length === 9) {
+    return `${digits.slice(0, 2)}-${digits.slice(2, 5)}-${digits.slice(5)}`;
+  }
+  return raw || '';
+}

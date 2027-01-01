@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
-import type { Cart, Shop } from '../types';
-import { formatBaht, formatPromptPay } from '../lib/format';
+import { useEffect, useMemo, useState } from 'react';
+import { ExternalLink, MapPin, Minus, Phone, Plus, ShoppingBag, Trash2, UserCheck, X } from 'lucide-react';
+import type { Cart, CustomerProfile, OrderDeliverySnapshot, Shop } from '../types';
+import { formatBaht, formatPhone, formatPromptPay, openStreetMapUrl } from '../lib/format';
 import { FoodImage } from './FoodImage';
+import { MapLocationPicker } from './MapLocationPicker';
 
 interface CartDrawerProps {
   open: boolean;
@@ -10,10 +11,20 @@ interface CartDrawerProps {
   cart: Cart | null;
   shop?: Shop;
   busy: boolean;
+  customer: CustomerProfile | null;
   onUpdateQty: (itemId: string, qty: number) => void;
   onClearCart: () => void;
-  onCheckout: (note: string) => Promise<void>;
+  onCheckout: (payload: {
+    note: string;
+    delivery: Omit<OrderDeliverySnapshot, 'userId'>;
+    saveAsAddress: boolean;
+    setAsDefault: boolean;
+  }) => Promise<void>;
 }
+
+const DEFAULT_LAT = 13.7563;
+const DEFAULT_LNG = 100.5018;
+const PRESET_LABELS = ['บ้าน', 'ที่ทำงาน', 'คอนโด'];
 
 export function CartDrawer({
   open,
@@ -21,6 +32,7 @@ export function CartDrawer({
   cart,
   shop,
   busy,
+  customer,
   onUpdateQty,
   onClearCart,
   onCheckout,
@@ -28,36 +40,156 @@ export function CartDrawer({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Address mode: 'saved' uses selected saved address, 'new' shows inline map form
+  const [addressMode, setAddressMode] = useState<'saved' | 'new'>('saved');
+  const [selectedAddressId, setSelectedAddressId] = useState<string>('');
+  const [overridePhone, setOverridePhone] = useState('');
+  const [overrideName, setOverrideName] = useState('');
+
+  // New / one-time delivery address form
+  const [newLabel, setNewLabel] = useState('บ้าน');
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newAddressText, setNewAddressText] = useState('');
+  const [newLandmark, setNewLandmark] = useState('');
+  const [newLat, setNewLat] = useState(DEFAULT_LAT);
+  const [newLng, setNewLng] = useState(DEFAULT_LNG);
+  const [saveAsAddress, setSaveAsAddress] = useState(true);
+  const [setAsDefault, setSetAsDefault] = useState(false);
+  const [showChangePanel, setShowChangePanel] = useState(false);
+
+  const defaultAddress = useMemo(() => {
+    if (!customer || customer.addresses.length === 0) return null;
+    return (
+      customer.addresses.find((a) => a.addressId === customer.defaultAddressId) ||
+      customer.addresses[0]
+    );
+  }, [customer]);
+
+  // Synchronize default values automatically for returning customers
+  useEffect(() => {
+    if (customer && customer.addresses.length > 0) {
+      const def =
+        customer.addresses.find((a) => a.addressId === customer.defaultAddressId) ||
+        customer.addresses[0];
+      setAddressMode('saved');
+      setSelectedAddressId(def.addressId);
+      setOverrideName(customer.name || '');
+      setOverridePhone(def.phone || customer.phone || '');
+      setNewName(customer.name || '');
+      setNewPhone(customer.phone || '');
+      setShowChangePanel(false);
+      setSetAsDefault(false);
+    } else {
+      setAddressMode('new');
+      setSelectedAddressId('');
+      setNewName(customer?.name || '');
+      setNewPhone(customer?.phone || '');
+      setOverrideName(customer?.name || '');
+      setOverridePhone(customer?.phone || '');
+      setShowChangePanel(true);
+      setSetAsDefault(true);
+    }
+  }, [customer]);
+
   if (!open) return null;
 
   const items = cart?.items || [];
   const total = items.reduce((sum, i) => sum + i.price * i.qty, 0);
   const itemCount = items.reduce((sum, i) => sum + i.qty, 0);
 
+  const selectedAddress =
+    customer?.addresses.find((a) => a.addressId === selectedAddressId) || defaultAddress;
+
   async function handleCheckout() {
     setError(null);
+
+    let delivery: Omit<OrderDeliverySnapshot, 'userId'>;
+    let shouldSaveAddress = false;
+    let shouldSetDefault = false;
+
+    if (addressMode === 'saved' && selectedAddress) {
+      const phone = (overridePhone || selectedAddress.phone || customer?.phone || '').replace(
+        /[^\d+]/g,
+        ''
+      );
+      if (phone.length < 9) {
+        setError('กรุณาระบุเบอร์โทรศัพท์ติดต่อที่ถูกต้อง');
+        return;
+      }
+      delivery = {
+        customerName: (overrideName || customer?.name || 'ลูกค้า').trim(),
+        phone,
+        addressLabel: selectedAddress.label,
+        addressText: selectedAddress.addressText,
+        landmark: selectedAddress.landmark || '',
+        lat: selectedAddress.lat,
+        lng: selectedAddress.lng,
+      };
+    } else {
+      const cleanPhone = newPhone.replace(/[^\d+]/g, '');
+      if (!newName.trim()) {
+        setError('กรุณากรอกชื่อผู้รับอาหาร');
+        return;
+      }
+      if (cleanPhone.length < 9) {
+        setError('กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้อง (อย่างน้อย 9 หลัก)');
+        return;
+      }
+      if (!newAddressText.trim()) {
+        setError('กรุณากรอกที่อยู่จัดส่ง หรือปักหมุดบนแผนที่');
+        return;
+      }
+      delivery = {
+        customerName: newName.trim(),
+        phone: cleanPhone,
+        addressLabel: newLabel.trim() || 'ที่อยู่ใหม่',
+        addressText: newAddressText.trim(),
+        landmark: newLandmark.trim(),
+        lat: newLat,
+        lng: newLng,
+      };
+      shouldSaveAddress = saveAsAddress;
+      shouldSetDefault = saveAsAddress && setAsDefault;
+    }
+
     try {
-      await onCheckout(note);
+      await onCheckout({
+        note,
+        delivery,
+        saveAsAddress: shouldSaveAddress,
+        setAsDefault: shouldSetDefault,
+      });
       setNote('');
+      setNewAddressText('');
+      setNewLandmark('');
+      setShowChangePanel(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ไม่สามารถสร้างคำสั่งซื้อได้');
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="ตะกร้าสินค้า">
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ตะกร้าสินค้า"
+    >
       <div
         className="fixed inset-0 bg-black/35 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-md bg-white h-full flex flex-col border-l border-[#e4e6e1] shadow-xl">
+      <div className="relative z-10 w-full max-w-lg bg-white h-full flex flex-col border-l border-[#e4e6e1] shadow-xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-[#e4e6e1]">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#e4e6e1]">
           <div>
             <h2 className="text-lg font-semibold text-[#171918]">ตะกร้าของฉัน</h2>
             <p className="text-xs text-[#5c635f] mt-0.5">
-              {shop ? `${shop.name} · PromptPay ${formatPromptPay(shop.promptpayId)}` : `${itemCount} รายการ`}
+              {shop
+                ? `${shop.name} · PromptPay ${formatPromptPay(shop.promptpayId)}`
+                : `${itemCount} รายการ`}
             </p>
           </div>
           <button
@@ -88,10 +220,11 @@ export function CartDrawer({
               </button>
             </div>
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-6">
+              {/* Cart items */}
               <ul className="divide-y divide-[#e4e6e1]">
                 {items.map((item) => (
-                  <li key={item.itemId} className="py-4 first:pt-0 flex gap-3.5">
+                  <li key={item.itemId} className="py-3.5 first:pt-0 flex gap-3.5">
                     <FoodImage
                       src={item.photoUrl}
                       alt={item.name}
@@ -107,7 +240,7 @@ export function CartDrawer({
                       <p className="text-xs text-[#5c635f] mt-0.5 tabular-nums">
                         {formatBaht(item.price)} / ที่
                       </p>
-                      <div className="flex items-center gap-2 mt-2.5">
+                      <div className="flex items-center gap-2 mt-2">
                         <button
                           type="button"
                           onClick={() => onUpdateQty(item.itemId, item.qty - 1)}
@@ -116,7 +249,9 @@ export function CartDrawer({
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="w-7 text-center text-sm font-medium tabular-nums">{item.qty}</span>
+                        <span className="w-7 text-center text-sm font-medium tabular-nums">
+                          {item.qty}
+                        </span>
                         <button
                           type="button"
                           onClick={() => onUpdateQty(item.itemId, item.qty + 1)}
@@ -139,7 +274,274 @@ export function CartDrawer({
                 ))}
               </ul>
 
-              <div className="pt-2">
+              {/* Delivery Info (linked silently to LINE UID) */}
+              <section className="pt-4 border-t border-[#e4e6e1] space-y-3.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#171918]">ข้อมูลจัดส่ง</h3>
+                  <p className="text-[11px] text-[#5c635f]">
+                    ลูกค้าเดิมระบบจะดึงที่อยู่และเบอร์โทรเริ่มต้นให้อัตโนมัติก่อนจ่ายเงิน
+                  </p>
+                </div>
+
+                {/* Returning customer autofill card */}
+                {customer && selectedAddress && addressMode === 'saved' && (
+                  <div className="rounded-md border border-[#c6e4d3] bg-[#f3faf6] p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-[#068448]">
+                        <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          ใช้ข้อมูลเดิม · {selectedAddress.label}
+                          {selectedAddress.addressId === customer.defaultAddressId
+                            ? ' (ค่าเริ่มต้น)'
+                            : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowChangePanel((v) => !v)}
+                        className="text-xs font-medium text-[#068448] hover:underline whitespace-nowrap cursor-pointer"
+                      >
+                        {showChangePanel ? 'ซ่อนตัวเลือก' : 'เปลี่ยน / เพิ่มที่อยู่ใหม่'}
+                      </button>
+                    </div>
+                    <div className="text-xs text-[#171918] space-y-1">
+                      <p className="font-medium">{overrideName || customer.name || 'ผู้รับ'}</p>
+                      <p className="flex items-center gap-1.5 text-[#171918]">
+                        <Phone className="w-3 h-3 text-[#5c635f] shrink-0" />
+                        <span className="font-mono tabular-nums">
+                          {formatPhone(overridePhone || selectedAddress.phone || customer.phone)}
+                        </span>
+                      </p>
+                      <p className="text-[#5c635f] leading-relaxed">
+                        {selectedAddress.addressText}
+                        {selectedAddress.landmark ? ` (${selectedAddress.landmark})` : ''}
+                      </p>
+                      <a
+                        href={openStreetMapUrl(selectedAddress.lat, selectedAddress.lng)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#068448] hover:underline pt-0.5"
+                      >
+                        <MapPin className="w-3 h-3" />
+                        <span className="font-mono tabular-nums">
+                          {selectedAddress.lat.toFixed(5)}, {selectedAddress.lng.toFixed(5)}
+                        </span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {/* Switch saved address OR add new delivery address */}
+                {(showChangePanel || !customer || customer.addresses.length === 0) && (
+                  <div className="rounded-md border border-[#e4e6e1] bg-[#f8f8f6] p-3.5 space-y-3">
+                    {customer && customer.addresses.length > 0 && (
+                      <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#eceee9] rounded-md text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setAddressMode('saved')}
+                          className={`py-1.5 rounded font-medium cursor-pointer transition-colors ${
+                            addressMode === 'saved'
+                              ? 'bg-white text-[#171918] shadow-sm'
+                              : 'text-[#5c635f]'
+                          }`}
+                        >
+                          เลือกที่อยู่ที่บันทึกไว้
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAddressMode('new')}
+                          className={`py-1.5 rounded font-medium cursor-pointer transition-colors ${
+                            addressMode === 'new'
+                              ? 'bg-white text-[#171918] shadow-sm'
+                              : 'text-[#5c635f]'
+                          }`}
+                        >
+                          เพิ่มที่อยู่จัดส่งใหม่
+                        </button>
+                      </div>
+                    )}
+
+                    {addressMode === 'saved' && customer && customer.addresses.length > 0 ? (
+                      <div className="space-y-2">
+                        {customer.addresses.map((addr) => {
+                          const active = addr.addressId === selectedAddress?.addressId;
+                          return (
+                            <label
+                              key={addr.addressId}
+                              className={`flex items-start gap-2.5 p-2.5 rounded-md border bg-white cursor-pointer transition-colors ${
+                                active ? 'border-[#068448]' : 'border-[#e4e6e1] hover:border-[#b9c0bc]'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="savedAddress"
+                                checked={active}
+                                onChange={() => {
+                                  setSelectedAddressId(addr.addressId);
+                                  setOverridePhone(addr.phone || customer.phone || '');
+                                }}
+                                className="mt-0.5 accent-[#068448]"
+                              />
+                              <div className="text-xs flex-1 min-w-0">
+                                <p className="font-medium text-[#171918]">
+                                  {addr.label}
+                                  {addr.addressId === customer.defaultAddressId && (
+                                    <span className="ml-1.5 text-[11px] font-normal text-[#068448]">
+                                      · ค่าเริ่มต้น
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[#5c635f] mt-0.5 leading-snug">
+                                  {addr.addressText}
+                                </p>
+                                <p className="font-mono text-[11px] text-[#5c635f] mt-0.5">
+                                  โทร {formatPhone(addr.phone || customer.phone)}
+                                </p>
+                              </div>
+                            </label>
+                          );
+                        })}
+                        <div className="pt-1">
+                          <label className="block text-[11px] font-medium text-[#5c635f] mb-1">
+                            เบอร์โทรสำหรับออเดอร์นี้
+                          </label>
+                          <input
+                            type="tel"
+                            value={overridePhone}
+                            onChange={(e) => setOverridePhone(e.target.value)}
+                            placeholder="0812345678"
+                            className="w-full rounded-md border border-[#e4e6e1] bg-white px-3 py-1.5 text-xs font-mono focus:outline-none focus:border-[#068448]"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="text-xs font-medium text-[#171918]">
+                          {customer && customer.addresses.length > 0
+                            ? 'กรอกที่อยู่จัดส่งใหม่และปักหมุดบนแผนที่ (ฟรี)'
+                            : 'กรอกชื่อ เบอร์โทร และปักหมุดที่อยู่จัดส่งสำหรับบัญชีของคุณ'}
+                        </p>
+
+                        <div className="flex items-center gap-1.5">
+                          {PRESET_LABELS.map((lbl) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() => setNewLabel(lbl)}
+                              className={`px-2.5 py-1 text-[11px] font-medium rounded border cursor-pointer ${
+                                newLabel === lbl
+                                  ? 'bg-[#eaf5ef] border-[#068448] text-[#068448]'
+                                  : 'bg-white border-[#e4e6e1] text-[#5c635f]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                          <input
+                            type="text"
+                            value={newLabel}
+                            onChange={(e) => setNewLabel(e.target.value)}
+                            placeholder="ชื่อสถานที่"
+                            className="flex-1 min-w-0 rounded border border-[#e4e6e1] bg-white px-2.5 py-1 text-xs focus:outline-none focus:border-[#068448]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#5c635f] mb-1">
+                              ชื่อผู้รับ
+                            </label>
+                            <input
+                              type="text"
+                              value={newName}
+                              onChange={(e) => setNewName(e.target.value)}
+                              placeholder="เช่น คุณสมหญิง"
+                              className="w-full rounded-md border border-[#e4e6e1] bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-[#068448]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#5c635f] mb-1">
+                              เบอร์โทรศัพท์
+                            </label>
+                            <input
+                              type="tel"
+                              value={newPhone}
+                              onChange={(e) => setNewPhone(e.target.value)}
+                              placeholder="0812345678"
+                              className="w-full rounded-md border border-[#e4e6e1] bg-white px-3 py-1.5 text-xs font-mono focus:outline-none focus:border-[#068448]"
+                            />
+                          </div>
+                        </div>
+
+                        <MapLocationPicker
+                          lat={newLat}
+                          lng={newLng}
+                          heightClass="h-48"
+                          onChange={({ lat: nextLat, lng: nextLng, suggestedAddress }) => {
+                            setNewLat(nextLat);
+                            setNewLng(nextLng);
+                            if (suggestedAddress && !newAddressText.trim()) {
+                              setNewAddressText(suggestedAddress);
+                            }
+                          }}
+                        />
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-[#5c635f] mb-1">
+                            รายละเอียดที่อยู่ (บ้านเลขที่ / ซอย / อาคาร)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={newAddressText}
+                            onChange={(e) => setNewAddressText(e.target.value)}
+                            placeholder="บ้านเลขที่ ซอย ถนน แขวง/ตำบล เขต/อำเภอ"
+                            className="w-full rounded-md border border-[#e4e6e1] bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-[#068448] resize-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-[#5c635f] mb-1">
+                            จุดสังเกต / คำแนะนำคนส่ง (ไม่บังคับ)
+                          </label>
+                          <input
+                            type="text"
+                            value={newLandmark}
+                            onChange={(e) => setNewLandmark(e.target.value)}
+                            placeholder="เช่น ประตูรั้วสีขาว ฝากป้อมยาม"
+                            className="w-full rounded-md border border-[#e4e6e1] bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-[#068448]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 pt-0.5 text-xs text-[#171918]">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={saveAsAddress}
+                              onChange={(e) => setSaveAsAddress(e.target.checked)}
+                              className="accent-[#068448]"
+                            />
+                            <span>บันทึกที่อยู่นี้ไว้สำหรับครั้งถัดไป</span>
+                          </label>
+                          {saveAsAddress && (
+                            <label className="flex items-center gap-2 pl-5 text-[#5c635f] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={setAsDefault}
+                                onChange={(e) => setSetAsDefault(e.target.checked)}
+                                className="accent-[#068448]"
+                              />
+                              <span>ตั้งเป็นที่อยู่เริ่มต้น</span>
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <div className="pt-1">
                 <label htmlFor="order-note" className="block text-xs font-medium text-[#171918] mb-1.5">
                   หมายเหตุถึงร้านค้า (ไม่บังคับ)
                 </label>
@@ -164,18 +566,18 @@ export function CartDrawer({
 
         {/* Footer */}
         {items.length > 0 && (
-          <div className="border-t border-[#e4e6e1] px-6 py-5 bg-[#f8f8f6] space-y-4">
-            <div className="space-y-1.5 text-sm">
+          <div className="border-t border-[#e4e6e1] px-6 py-4 bg-[#f8f8f6] space-y-3.5">
+            <div className="space-y-1 text-sm">
               <div className="flex items-center justify-between text-[#5c635f]">
                 <span>จำนวนทั้งหมด</span>
                 <span className="tabular-nums">{itemCount} ที่</span>
               </div>
-              <div className="flex items-center justify-between text-base font-semibold text-[#171918] pt-1">
+              <div className="flex items-center justify-between text-base font-semibold text-[#171918] pt-0.5">
                 <span>ยอดรวมชำระ (PromptPay)</span>
                 <span className="font-mono tabular-nums text-lg">{formatBaht(total)}</span>
               </div>
             </div>
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <button
                 type="button"
                 disabled={busy}
@@ -188,7 +590,7 @@ export function CartDrawer({
                 type="button"
                 disabled={busy}
                 onClick={onClearCart}
-                className="w-full py-2 text-xs font-medium text-[#5c635f] hover:text-red-600 transition-colors cursor-pointer"
+                className="w-full py-1.5 text-xs font-medium text-[#5c635f] hover:text-red-600 transition-colors cursor-pointer"
               >
                 ล้างตะกร้าสินค้า
               </button>

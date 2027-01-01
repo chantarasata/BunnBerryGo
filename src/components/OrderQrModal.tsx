@@ -1,6 +1,13 @@
-import { CheckCircle2, Download, X } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink, MapPin, X } from 'lucide-react';
 import type { Order } from '../types';
-import { formatBaht, formatPromptPay, formatThaiDateTime, orderStatusMeta } from '../lib/format';
+import {
+  formatBaht,
+  formatPhone,
+  formatPromptPay,
+  formatThaiDateTime,
+  openStreetMapUrl,
+  orderStatusMeta,
+} from '../lib/format';
 
 interface OrderQrModalProps {
   order: Order | null;
@@ -92,6 +99,32 @@ export function OrderQrModal({ order, onClose, onMarkPaid }: OrderQrModalProps) 
               </p>
             )}
           </div>
+
+          {order.delivery && (
+            <div className="rounded-md bg-[#f8f8f6] border border-[#e4e6e1] p-3.5 text-xs space-y-1">
+              <p className="font-semibold text-[#171918]">
+                จัดส่ง · {order.delivery.addressLabel || 'ที่อยู่จัดส่ง'}
+              </p>
+              <p className="text-[#171918]">
+                {order.delivery.customerName} ·{' '}
+                <span className="font-mono tabular-nums">{formatPhone(order.delivery.phone)}</span>
+              </p>
+              <p className="text-[#5c635f] leading-relaxed">
+                {order.delivery.addressText}
+                {order.delivery.landmark ? ` (${order.delivery.landmark})` : ''}
+              </p>
+              <a
+                href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline pt-0.5"
+              >
+                <MapPin className="w-3 h-3" />
+                <span>เปิดหมุดแผนที่ (OpenStreetMap)</span>
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </div>
+          )}
         </div>
 
         {/* Actions */}

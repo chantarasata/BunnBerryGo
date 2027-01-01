@@ -41,11 +41,44 @@ export interface Cart {
   items: CartItem[];
 }
 
+export interface SavedAddress {
+  addressId: string;
+  label: string;
+  addressText: string;
+  landmark?: string;
+  lat: number;
+  lng: number;
+  phone: string;
+  createdAt: number;
+}
+
+export interface CustomerProfile {
+  userId: string;
+  name: string;
+  phone: string;
+  defaultAddressId: string | null;
+  addresses: SavedAddress[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface OrderDeliverySnapshot {
+  userId: string;
+  customerName: string;
+  phone: string;
+  addressLabel?: string;
+  addressText: string;
+  landmark?: string;
+  lat: number;
+  lng: number;
+}
+
 export interface Order {
   orderId: string;
   shopId: string;
   shopName: string;
   customerUserId: string;
+  delivery?: OrderDeliverySnapshot;
   items: CartItem[];
   total: number;
   promptpayId: string;
@@ -150,6 +183,7 @@ export interface LineStatus {
 
 export interface BootstrapPayload {
   userId: string;
+  customer: CustomerProfile | null;
   shops: Shop[];
   menuItems: MenuItem[];
   cart: Cart | null;

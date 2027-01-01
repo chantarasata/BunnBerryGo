@@ -4,11 +4,13 @@ import { nanoid } from 'nanoid';
 import type {
   Cart,
   CartItem,
+  CustomerProfile,
   MenuItem,
   MenuType,
   MerchantNotification,
   Order,
   OrderStatus,
+  SavedAddress,
   Shop,
   UserRole,
   UserState,
@@ -17,6 +19,7 @@ import type {
 interface DatabaseSchema {
   shops: Record<string, Shop>;
   menuItems: Record<string, MenuItem>;
+  customers: Record<string, CustomerProfile>;
   userState: Record<string, UserState>;
   carts: Record<string, Cart>;
   orders: Record<string, Order>;
@@ -123,6 +126,30 @@ function buildSeedData(): DatabaseSchema {
     },
   };
 
+  const sampleAddressId = 'addr-seed-1';
+  const customers: Record<string, CustomerProfile> = {
+    [DEFAULT_USER_ID]: {
+      userId: DEFAULT_USER_ID,
+      name: 'คุณสมชาย ใจดี',
+      phone: '0812345678',
+      defaultAddressId: sampleAddressId,
+      addresses: [
+        {
+          addressId: sampleAddressId,
+          label: 'บ้าน',
+          addressText: '88/12 ซอยอารีย์ 4 ถนนพหลโยธิน แขวงพญาไท เขตพญาไท กรุงเทพฯ',
+          landmark: 'ใกล้ BTS อารีย์ ประตูสีขาว',
+          lat: 13.7796,
+          lng: 100.5446,
+          phone: '0812345678',
+          createdAt: now - 86400000 * 3,
+        },
+      ],
+      createdAt: now - 86400000 * 3,
+      updatedAt: now - 86400000,
+    },
+  };
+
   const sampleOrderId = 'BN8421K9';
   const orders: Record<string, Order> = {
     [sampleOrderId]: {
@@ -130,6 +157,16 @@ function buildSeedData(): DatabaseSchema {
       shopId: shop1Id,
       shopName: shops[shop1Id].name,
       customerUserId: DEFAULT_USER_ID,
+      delivery: {
+        userId: DEFAULT_USER_ID,
+        customerName: 'คุณสมชาย ใจดี',
+        phone: '0812345678',
+        addressLabel: 'บ้าน',
+        addressText: '88/12 ซอยอารีย์ 4 ถนนพหลโยธิน แขวงพญาไท เขตพญาไท กรุงเทพฯ',
+        landmark: 'ใกล้ BTS อารีย์ ประตูสีขาว',
+        lat: 13.7796,
+        lng: 100.5446,
+      },
       items: [
         {
           itemId: 'm001',
@@ -165,7 +202,7 @@ function buildSeedData(): DatabaseSchema {
       shopId: shop1Id,
       ownerUserId: DEFAULT_USER_ID,
       orderId: sampleOrderId,
-      message: `มีออเดอร์ใหม่ #${sampleOrderId} ร้าน ${shops[shop1Id].name} รวม 219 บาท`,
+      message: `มีออเดอร์ใหม่ #${sampleOrderId} ร้าน ${shops[shop1Id].name} รวม 219 บาท\nผู้รับ: คุณสมชาย ใจดี · โทร 0812345678`,
       total: 219,
       read: false,
       createdAt: now - 1000 * 60 * 35,
@@ -175,6 +212,7 @@ function buildSeedData(): DatabaseSchema {
   return {
     shops,
     menuItems,
+    customers,
     userState: {},
     carts: {},
     orders,
@@ -186,15 +224,77 @@ function loadDatabase(): DatabaseSchema {
   try {
     if (fs.existsSync(DB_FILE)) {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-      return {
+      const parsed = JSON.parse(raw) as Partial<DatabaseSchema> & {
+        customers?: Record<string, Partial<CustomerProfile> & { lineId?: string; lineUserId?: string }>;
+      };
+
+      const migratedCustomers: Record<string, CustomerProfile> = {};
+      for (const [key, value] of Object.entries(parsed.customers || {})) {
+        const uid = (value.userId || value.lineUserId || (key === '100001' ? DEFAULT_USER_ID : key)).trim();
+        if (!uid) continue;
+        migratedCustomers[uid] = {
+          userId: uid,
+          name: value.name || '',
+          phone: value.phone || '',
+          defaultAddressId: value.defaultAddressId ?? null,
+          addresses: Array.isArray(value.addresses) ? value.addresses : [],
+          createdAt: value.createdAt || Date.now(),
+          updatedAt: value.updatedAt || Date.now(),
+        };
+      }
+
+      const loaded: DatabaseSchema = {
         shops: parsed.shops || {},
         menuItems: parsed.menuItems || {},
+        customers: migratedCustomers,
         userState: parsed.userState || {},
         carts: parsed.carts || {},
         orders: parsed.orders || {},
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       };
+
+      // Normalize legacy order delivery snapshots that stored customerLineId
+      for (const order of Object.values(loaded.orders)) {
+        const legacyOrder = order as Order & {
+          customerLineId?: string;
+          delivery?: Partial<OrderDeliverySnapshot> & { customerLineId?: string };
+        };
+        if (legacyOrder.delivery && !legacyOrder.delivery.userId) {
+          legacyOrder.delivery.userId = order.customerUserId || DEFAULT_USER_ID;
+        }
+        if (legacyOrder.delivery && 'customerLineId' in legacyOrder.delivery) {
+          delete legacyOrder.delivery.customerLineId;
+        }
+        if ('customerLineId' in legacyOrder) {
+          delete legacyOrder.customerLineId;
+        }
+      }
+
+      if (!loaded.customers[DEFAULT_USER_ID]) {
+        const sampleAddressId = 'addr-seed-1';
+        const now = Date.now();
+        loaded.customers[DEFAULT_USER_ID] = {
+          userId: DEFAULT_USER_ID,
+          name: 'คุณสมชาย ใจดี',
+          phone: '0812345678',
+          defaultAddressId: sampleAddressId,
+          addresses: [
+            {
+              addressId: sampleAddressId,
+              label: 'บ้าน',
+              addressText: '88/12 ซอยอารีย์ 4 ถนนพหลโยธิน แขวงพญาไท เขตพญาไท กรุงเทพฯ',
+              landmark: 'ใกล้ BTS อารีย์ ประตูสีขาว',
+              lat: 13.7796,
+              lng: 100.5446,
+              phone: '0812345678',
+              createdAt: now,
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+      }
+      return loaded;
     }
   } catch (err) {
     console.error('Failed to read db.json, seeding fresh database:', err);
@@ -486,4 +586,186 @@ export function markAllNotificationsRead(ownerUserId?: string) {
     }
   }
   save();
+}
+
+// Customers keyed directly by LINE UID (userId)
+export function sanitizeLineUserId(raw: string): string {
+  return String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+}
+
+export function isValidLineUserId(raw: string): boolean {
+  const clean = sanitizeLineUserId(raw);
+  return clean.length >= 3 && clean.length <= 128;
+}
+
+export function ensureCustomer(rawUserId: string): CustomerProfile | null {
+  const userId = sanitizeLineUserId(rawUserId);
+  if (!isValidLineUserId(userId)) return null;
+  const existing = db.customers[userId];
+  if (existing) {
+    return existing;
+  }
+  const now = Date.now();
+  const created: CustomerProfile = {
+    userId,
+    name: '',
+    phone: '',
+    defaultAddressId: null,
+    addresses: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.customers[userId] = created;
+  save();
+  return created;
+}
+
+export function getCustomerByUserId(rawUserId: string): CustomerProfile | null {
+  const userId = sanitizeLineUserId(rawUserId);
+  if (!userId) return null;
+  return db.customers[userId] || null;
+}
+
+export function getAllCustomers(): CustomerProfile[] {
+  return Object.values(db.customers).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function upsertCustomer(input: {
+  userId: string;
+  name: string;
+  phone: string;
+  initialAddress?: Omit<SavedAddress, 'addressId' | 'createdAt'>;
+}): CustomerProfile {
+  const userId = sanitizeLineUserId(input.userId) || DEFAULT_USER_ID;
+  const cleanPhone = String(input.phone || '').replace(/[^\d+]/g, '');
+  const now = Date.now();
+  const existing = db.customers[userId];
+
+  if (!existing) {
+    const addresses: SavedAddress[] = [];
+    let defaultAddressId: string | null = null;
+    if (input.initialAddress && input.initialAddress.addressText.trim()) {
+      const addrId = `addr-${nanoid(6)}`;
+      addresses.push({
+        addressId: addrId,
+        label: input.initialAddress.label.trim() || 'บ้าน',
+        addressText: input.initialAddress.addressText.trim(),
+        landmark: input.initialAddress.landmark?.trim() || '',
+        lat: Number(input.initialAddress.lat),
+        lng: Number(input.initialAddress.lng),
+        phone: String(input.initialAddress.phone || cleanPhone).replace(/[^\d+]/g, ''),
+        createdAt: now,
+      });
+      defaultAddressId = addrId;
+    }
+    const created: CustomerProfile = {
+      userId,
+      name: input.name.trim(),
+      phone: cleanPhone,
+      defaultAddressId,
+      addresses,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.customers[userId] = created;
+    save();
+    return created;
+  }
+
+  existing.name = input.name.trim() || existing.name;
+  existing.phone = cleanPhone || existing.phone;
+  if (input.initialAddress && input.initialAddress.addressText.trim()) {
+    const addrId = `addr-${nanoid(6)}`;
+    existing.addresses.unshift({
+      addressId: addrId,
+      label: input.initialAddress.label.trim() || 'ที่อยู่ใหม่',
+      addressText: input.initialAddress.addressText.trim(),
+      landmark: input.initialAddress.landmark?.trim() || '',
+      lat: Number(input.initialAddress.lat),
+      lng: Number(input.initialAddress.lng),
+      phone: String(input.initialAddress.phone || cleanPhone).replace(/[^\d+]/g, ''),
+      createdAt: now,
+    });
+    if (!existing.defaultAddressId) {
+      existing.defaultAddressId = addrId;
+    }
+  }
+  existing.updatedAt = now;
+  save();
+  return existing;
+}
+
+export function addCustomerAddress(
+  rawUserId: string,
+  address: Omit<SavedAddress, 'addressId' | 'createdAt'>,
+  setDefault = false
+): CustomerProfile | null {
+  const customer = ensureCustomer(rawUserId);
+  if (!customer) return null;
+  const addrId = `addr-${nanoid(6)}`;
+  const newAddr: SavedAddress = {
+    addressId: addrId,
+    label: address.label.trim() || 'ที่อยู่จัดส่ง',
+    addressText: address.addressText.trim(),
+    landmark: address.landmark?.trim() || '',
+    lat: Number(address.lat),
+    lng: Number(address.lng),
+    phone: String(address.phone || customer.phone).replace(/[^\d+]/g, ''),
+    createdAt: Date.now(),
+  };
+  customer.addresses.unshift(newAddr);
+  if (setDefault || !customer.defaultAddressId) {
+    customer.defaultAddressId = addrId;
+    if (newAddr.phone) {
+      customer.phone = newAddr.phone;
+    }
+  }
+  customer.updatedAt = Date.now();
+  save();
+  return customer;
+}
+
+export function updateCustomerAddress(
+  rawUserId: string,
+  addressId: string,
+  patch: Partial<Omit<SavedAddress, 'addressId' | 'createdAt'>>,
+  setDefault = false
+): CustomerProfile | null {
+  const customer = getCustomerByUserId(rawUserId);
+  if (!customer) return null;
+  const target = customer.addresses.find((a) => a.addressId === addressId);
+  if (!target) return null;
+  if (patch.label !== undefined) target.label = patch.label.trim() || target.label;
+  if (patch.addressText !== undefined) target.addressText = patch.addressText.trim();
+  if (patch.landmark !== undefined) target.landmark = patch.landmark.trim();
+  if (patch.lat !== undefined) target.lat = Number(patch.lat);
+  if (patch.lng !== undefined) target.lng = Number(patch.lng);
+  if (patch.phone !== undefined) target.phone = String(patch.phone).replace(/[^\d+]/g, '');
+  if (setDefault) {
+    customer.defaultAddressId = addressId;
+    if (target.phone) customer.phone = target.phone;
+  }
+  customer.updatedAt = Date.now();
+  save();
+  return customer;
+}
+
+export function deleteCustomerAddress(rawUserId: string, addressId: string): CustomerProfile | null {
+  const customer = getCustomerByUserId(rawUserId);
+  if (!customer) return null;
+  customer.addresses = customer.addresses.filter((a) => a.addressId !== addressId);
+  if (customer.defaultAddressId === addressId) {
+    customer.defaultAddressId = customer.addresses[0]?.addressId || null;
+  }
+  customer.updatedAt = Date.now();
+  save();
+  return customer;
+}
+
+export function getOrdersByCustomerUserId(rawUserId: string): Order[] {
+  const userId = sanitizeLineUserId(rawUserId);
+  if (!userId) return [];
+  return Object.values(db.orders)
+    .filter((o) => o.customerUserId === userId || o.delivery?.userId === userId)
+    .sort((a, b) => b.createdAt - a.createdAt);
 }

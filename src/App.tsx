@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ShoppingBag, X } from 'lucide-react';
 import type {
   Cart,
+  CustomerProfile,
   LineStatus,
   MenuItem,
   MerchantNotification,
   Order,
+  OrderDeliverySnapshot,
   OrderStatus,
   Shop,
   UserState,
 } from './types';
-import { api } from './lib/api';
+import { api, getActiveUserId } from './lib/api';
 import { StorefrontView } from './components/StorefrontView';
 import { LineSimulatorView } from './components/LineSimulatorView';
 import { MerchantView } from './components/MerchantView';
@@ -46,6 +48,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [activeUserId, setActiveUserId] = useState<string>(getActiveUserId);
+  const [customer, setCustomer] = useState<CustomerProfile | null>(null);
   const [shops, setShops] = useState<Shop[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
@@ -79,6 +83,8 @@ export default function App() {
   const loadBootstrap = useCallback(async () => {
     try {
       const data = await api.bootstrap();
+      setActiveUserId(data.userId);
+      setCustomer(data.customer);
       setShops(data.shops);
       setMenuItems(data.menuItems);
       setCart(data.cart);
@@ -145,10 +151,15 @@ export default function App() {
     }
   }
 
-  async function handleCheckout(note: string) {
+  async function handleCheckout(payload: {
+    note: string;
+    delivery: Omit<OrderDeliverySnapshot, 'userId'>;
+    saveAsAddress: boolean;
+    setAsDefault: boolean;
+  }) {
     setCheckoutBusy(true);
     try {
-      const order = await api.checkout(note);
+      const order = await api.checkout(payload);
       setCart(null);
       setCartOpen(false);
       setActiveQrOrder(order);
@@ -320,6 +331,12 @@ export default function App() {
             {activeTab === 'orders' && (
               <OrdersView
                 orders={orders}
+                activeUserId={activeUserId}
+                customer={customer}
+                onCustomerUpdated={(updated) => {
+                  setCustomer(updated);
+                  showToast('บันทึกข้อมูลลูกค้าและที่อยู่จัดส่งแล้ว');
+                }}
                 onOpenQr={(order) => setActiveQrOrder(order)}
                 onStartOrdering={() => setActiveTab('storefront')}
               />
@@ -358,6 +375,7 @@ export default function App() {
         cart={cart}
         shop={cartShop}
         busy={checkoutBusy}
+        customer={customer}
         onUpdateQty={handleUpdateCartQty}
         onClearCart={handleClearCart}
         onCheckout={handleCheckout}

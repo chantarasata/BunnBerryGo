@@ -121,8 +121,9 @@ export function menuListFlex(items: MenuItem[], baseUrl = '') {
   };
 }
 
-export function cartFlex(cart: Cart, shopName: string, baseUrl = '') {
+export function cartFlex(cart: Cart, shopName: string, baseUrl = '', userId = '') {
   const origin = (baseUrl || 'https://your-domain.com').replace(/\/+$/, '');
+  const uidQuery = userId ? `&uid=${encodeURIComponent(userId)}` : '';
   const total = cart.items.reduce((s, i) => s + i.price * i.qty, 0);
   const itemCount = cart.items.reduce((s, i) => s + i.qty, 0);
   return {
@@ -254,7 +255,7 @@ export function cartFlex(cart: Cart, shopName: string, baseUrl = '') {
           {
             type: 'button' as const,
             style: 'secondary' as const,
-            action: { type: 'uri' as const, label: 'เลือกเมนูเพิ่มบนเว็บ', uri: `${origin}/?tab=storefront` },
+            action: { type: 'uri' as const, label: 'เลือกเมนูเพิ่มบนเว็บ', uri: `${origin}/?tab=storefront${uidQuery}` },
           },
           {
             type: 'button' as const,
@@ -494,16 +495,18 @@ export function orderOnWebFlex(
     title?: string;
     description?: string;
     buttonText?: string;
+    userId?: string;
   }
 ) {
   const origin = (baseUrl || 'https://your-domain.com').replace(/\/+$/, '');
   const target = options?.target || 'storefront';
+  const uidQuery = options?.userId ? `&uid=${encodeURIComponent(options.userId)}` : '';
   const uri =
     target === 'cart'
-      ? `${origin}/?tab=storefront&cart=1`
+      ? `${origin}/?tab=storefront&cart=1${uidQuery}`
       : target === 'orders'
-      ? `${origin}/?tab=orders`
-      : `${origin}/?tab=storefront`;
+      ? `${origin}/?tab=orders${uidQuery}`
+      : `${origin}/?tab=storefront${uidQuery}`;
   const title = options?.title || 'สั่งอาหารผ่านหน้าเว็บ';
   const description =
     options?.description || 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ';

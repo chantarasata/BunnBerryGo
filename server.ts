@@ -7,32 +7,41 @@ import { createServer as createViteServer } from 'vite';
 import * as line from '@line/bot-sdk';
 import {
   DEFAULT_USER_ID,
+  addCustomerAddress,
   addMenuItem,
   addToCart,
   clearCart,
   clearState,
   createShop,
+  deleteCustomerAddress,
   deleteMenuItem,
   deleteShop,
+  ensureCustomer,
   getAllMenuItems,
   getAllOrders,
   getAllShops,
   getCart,
+  getCustomerByUserId,
   getMenuByShop,
   getNotifications,
   getOrderHistoryByCustomer,
+  getOrdersByCustomerUserId,
   getShopById,
   getShopsByOwner,
   getState,
   getTodayOrdersByShop,
+  isValidLineUserId,
   markAllNotificationsRead,
   pushNotification,
+  sanitizeLineUserId,
   saveOrder,
   setState,
   updateCartQty,
+  updateCustomerAddress,
   updateMenuItem,
   updateOrderStatus,
   updateShop,
+  upsertCustomer,
 } from './server/store.ts';
 import {
   QR_DIR,
@@ -56,6 +65,7 @@ import type {
   LineSimMessage,
   MenuType,
   Order,
+  OrderDeliverySnapshot,
   OrderStatus,
   UserRole,
 } from './src/types.ts';
@@ -149,7 +159,10 @@ function toLineMessages(
       const quickReply = buildLineQuickReply(m.quickReply);
 
       if (m.kind === 'open_web') {
-        const flex = orderOnWebFlex(cleanBase, m.webLink);
+        const flex = orderOnWebFlex(cleanBase, {
+          ...m.webLink,
+          userId,
+        });
         return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
       if (m.kind === 'shop_carousel') {
@@ -158,6 +171,7 @@ function toLineMessages(
           title: 'สั่งอาหารผ่านหน้าเว็บ',
           description: 'เลือกร้านค้าและเมนูอาหารทั้งหมดได้ทันทีบนหน้าเว็บ Bunberry Delivery',
           buttonText: 'ดูเมนูอาหาร',
+          userId,
         });
         return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
@@ -167,6 +181,7 @@ function toLineMessages(
           title: 'เลือกเมนูผ่านหน้าเว็บ',
           description: 'กดปุ่มด้านล่างเพื่อเลือกเมนูและใส่ตะกร้าได้ทันทีบนหน้าเว็บ',
           buttonText: 'ดูเมนูอาหาร',
+          userId,
         });
         return (quickReply ? { ...flex, quickReply } : flex) as unknown as line.messagingApi.Message;
       }
@@ -174,7 +189,7 @@ function toLineMessages(
         const cart = getCart(userId);
         if (cart) {
           const shop = getShopById(cart.shopId);
-          const flex = cartFlex(cart, shop?.name || 'ร้านค้า', cleanBase);
+          const flex = cartFlex(cart, shop?.name || 'ร้านค้า', cleanBase, userId);
           return (quickReply ? { ...flex, quickReply } : flex) as line.messagingApi.Message;
         }
       }
@@ -237,7 +252,13 @@ function toLineMessages(
     .filter((x): x is line.messagingApi.Message => Boolean(x));
 }
 
-async function performCheckout(userId: string, note?: string): Promise<Order> {
+async function performCheckout(
+  userId: string,
+  note?: string,
+  delivery?: OrderDeliverySnapshot,
+  saveAsAddress = false,
+  setAsDefault = false
+): Promise<Order> {
   const cart = getCart(userId);
   if (!cart || cart.items.length === 0) {
     throw new Error('ตะกร้าของคุณยังว่างอยู่');
@@ -250,6 +271,65 @@ async function performCheckout(userId: string, note?: string): Promise<Order> {
     throw new Error('ร้านนี้ยังไม่ได้ตั้งค่า PromptPay กรุณาติดต่อร้านค้า');
   }
 
+  let normalizedDelivery: OrderDeliverySnapshot | undefined;
+  const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+
+  if (delivery) {
+    const cleanPhone = String(delivery.phone || '').replace(/[^\d+]/g, '');
+    if (cleanPhone.length < 9) {
+      throw new Error('กรุณาระบุเบอร์โทรศัพท์ติดต่อที่ถูกต้อง');
+    }
+    if (!delivery.addressText || !delivery.addressText.trim()) {
+      throw new Error('กรุณาระบุที่อยู่จัดส่ง');
+    }
+    const lat = Number(delivery.lat);
+    const lng = Number(delivery.lng);
+    if (isNaN(lat) || isNaN(lng)) {
+      throw new Error('กรุณาปักหมุดตำแหน่งจัดส่งบนแผนที่');
+    }
+
+    normalizedDelivery = {
+      userId: cleanUserId,
+      customerName: delivery.customerName.trim() || 'ลูกค้า',
+      phone: cleanPhone,
+      addressLabel: delivery.addressLabel?.trim() || 'ที่อยู่จัดส่ง',
+      addressText: delivery.addressText.trim(),
+      landmark: delivery.landmark?.trim() || '',
+      lat,
+      lng,
+    };
+
+    const existingCustomer = getCustomerByUserId(cleanUserId);
+    if (!existingCustomer || (!existingCustomer.name && !existingCustomer.phone && existingCustomer.addresses.length === 0)) {
+      upsertCustomer({
+        userId: cleanUserId,
+        name: normalizedDelivery.customerName,
+        phone: normalizedDelivery.phone,
+        initialAddress: {
+          label: normalizedDelivery.addressLabel || 'บ้าน',
+          addressText: normalizedDelivery.addressText,
+          landmark: normalizedDelivery.landmark,
+          lat: normalizedDelivery.lat,
+          lng: normalizedDelivery.lng,
+          phone: normalizedDelivery.phone,
+        },
+      });
+    } else if (saveAsAddress) {
+      addCustomerAddress(
+        cleanUserId,
+        {
+          label: normalizedDelivery.addressLabel || 'ที่อยู่ใหม่',
+          addressText: normalizedDelivery.addressText,
+          landmark: normalizedDelivery.landmark,
+          lat: normalizedDelivery.lat,
+          lng: normalizedDelivery.lng,
+          phone: normalizedDelivery.phone,
+        },
+        setAsDefault
+      );
+    }
+  }
+
   const total = cart.items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const orderId = nanoid(8).toUpperCase();
   const qr = await generatePromptPayQR(orderId, shop.promptpayId, total);
@@ -258,7 +338,8 @@ async function performCheckout(userId: string, note?: string): Promise<Order> {
     orderId,
     shopId: shop.shopId,
     shopName: shop.name,
-    customerUserId: userId,
+    customerUserId: cleanUserId,
+    ...(normalizedDelivery ? { delivery: normalizedDelivery } : {}),
     items: cart.items.map((i) => ({ ...i })),
     total,
     promptpayId: shop.promptpayId,
@@ -274,7 +355,10 @@ async function performCheckout(userId: string, note?: string): Promise<Order> {
   const itemSummary = order.items
     .map((i) => `- ${i.name} x${i.qty} = ${i.price * i.qty} บาท`)
     .join('\n');
-  const notifyText = `มีออเดอร์ใหม่ #${order.orderId}\nร้าน: ${shop.name}\n${itemSummary}\nรวม: ${order.total} บาท`;
+  const deliveryLines = normalizedDelivery
+    ? `\nผู้รับ: ${normalizedDelivery.customerName}\nโทร: ${normalizedDelivery.phone}\nส่งที่: ${normalizedDelivery.addressLabel ? `[${normalizedDelivery.addressLabel}] ` : ''}${normalizedDelivery.addressText}${normalizedDelivery.landmark ? ` (${normalizedDelivery.landmark})` : ''}\nแผนที่: https://www.openstreetmap.org/?mlat=${normalizedDelivery.lat}&mlon=${normalizedDelivery.lng}#map=16/${normalizedDelivery.lat}/${normalizedDelivery.lng}`
+    : '';
+  const notifyText = `มีออเดอร์ใหม่ #${order.orderId}\nร้าน: ${shop.name}\n${itemSummary}\nรวม: ${order.total} บาท${deliveryLines}`;
 
   pushNotification({
     shopId: shop.shopId,
@@ -839,7 +923,9 @@ async function startServer() {
     const baseUrl = status.baseUrl;
 
     for (const event of body.events || []) {
-      const userId = event.source?.userId || DEFAULT_USER_ID;
+      const userId = sanitizeLineUserId(event.source?.userId || DEFAULT_USER_ID) || DEFAULT_USER_ID;
+      // Automatically record LINE UID as primary key whenever a user interacts with the OA
+      ensureCustomer(userId);
       if (!lineClient || !('replyToken' in event) || !event.replyToken) continue;
 
       if (event.type === 'message' && event.message.type === 'text') {
@@ -943,9 +1029,15 @@ async function startServer() {
   });
 
   app.get('/api/bootstrap', (req, res) => {
-    const userId = String(req.query.userId || DEFAULT_USER_ID);
+    const rawUserId = String(req.query.userId || DEFAULT_USER_ID);
+    const userId = sanitizeLineUserId(rawUserId) || DEFAULT_USER_ID;
+    // Silently initialize customer record for incoming real LINE UIDs
+    if (/^U[0-9a-f]{16,}$/i.test(userId)) {
+      ensureCustomer(userId);
+    }
     res.json({
       userId,
+      customer: getCustomerByUserId(userId),
       shops: getAllShops(),
       menuItems: getAllMenuItems(),
       cart: getCart(userId),
@@ -954,6 +1046,150 @@ async function startServer() {
       userState: getState(userId),
       lineStatus: getLineStatus(),
     });
+  });
+
+  // Customers (keyed silently by LINE UID / userId) & Saved Delivery Addresses
+  app.get('/api/customers/:userId', (req, res) => {
+    const userId = sanitizeLineUserId(req.params.userId);
+    if (!isValidLineUserId(userId)) {
+      res.status(400).json({ error: 'ไม่พบข้อมูลบัญชีผู้ใช้' });
+      return;
+    }
+    res.json({
+      customer: getCustomerByUserId(userId),
+      orders: getOrdersByCustomerUserId(userId),
+    });
+  });
+
+  app.post('/api/customers', (req, res) => {
+    const { userId: rawUserId, name, phone, initialAddress } = req.body as {
+      userId?: string;
+      name?: string;
+      phone?: string;
+      initialAddress?: {
+        label?: string;
+        addressText?: string;
+        landmark?: string;
+        lat?: number;
+        lng?: number;
+        phone?: string;
+      };
+    };
+    const userId = sanitizeLineUserId(rawUserId || DEFAULT_USER_ID) || DEFAULT_USER_ID;
+    if (!name || !name.trim()) {
+      res.status(400).json({ error: 'กรุณากรอกชื่อ-นามสกุลผู้รับ' });
+      return;
+    }
+    const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
+    if (cleanPhone.length < 9) {
+      res.status(400).json({ error: 'กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้อง (อย่างน้อย 9 หลัก)' });
+      return;
+    }
+
+    const parsedInitial =
+      initialAddress && initialAddress.addressText?.trim()
+        ? {
+            label: initialAddress.label?.trim() || 'บ้าน',
+            addressText: initialAddress.addressText.trim(),
+            landmark: initialAddress.landmark?.trim() || '',
+            lat: Number(initialAddress.lat ?? 13.7563),
+            lng: Number(initialAddress.lng ?? 100.5018),
+            phone: String(initialAddress.phone || cleanPhone).replace(/[^\d+]/g, ''),
+          }
+        : undefined;
+
+    const customer = upsertCustomer({
+      userId,
+      name: name.trim(),
+      phone: cleanPhone,
+      initialAddress: parsedInitial,
+    });
+    res.status(201).json(customer);
+  });
+
+  app.post('/api/customers/:userId/addresses', (req, res) => {
+    const userId = sanitizeLineUserId(req.params.userId);
+    if (!isValidLineUserId(userId)) {
+      res.status(400).json({ error: 'ไม่พบข้อมูลบัญชีผู้ใช้' });
+      return;
+    }
+    const { label, addressText, landmark, lat, lng, phone, setDefault } = req.body as {
+      label?: string;
+      addressText?: string;
+      landmark?: string;
+      lat?: number;
+      lng?: number;
+      phone?: string;
+      setDefault?: boolean;
+    };
+    if (!addressText || !addressText.trim()) {
+      res.status(400).json({ error: 'กรุณาระบุที่อยู่จัดส่ง' });
+      return;
+    }
+    const parsedLat = Number(lat);
+    const parsedLng = Number(lng);
+    if (isNaN(parsedLat) || isNaN(parsedLng)) {
+      res.status(400).json({ error: 'กรุณาปักหมุดตำแหน่งบนแผนที่' });
+      return;
+    }
+    const updated = addCustomerAddress(
+      userId,
+      {
+        label: label?.trim() || 'ที่อยู่จัดส่ง',
+        addressText: addressText.trim(),
+        landmark: landmark?.trim() || '',
+        lat: parsedLat,
+        lng: parsedLng,
+        phone: String(phone || '').replace(/[^\d+]/g, ''),
+      },
+      Boolean(setDefault)
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'ไม่พบข้อมูลลูกค้า กรุณาบันทึกชื่อและเบอร์โทรศัพท์ก่อนเพิ่มที่อยู่' });
+      return;
+    }
+    res.status(201).json(updated);
+  });
+
+  app.patch('/api/customers/:userId/addresses/:addressId', (req, res) => {
+    const userId = sanitizeLineUserId(req.params.userId);
+    const { label, addressText, landmark, lat, lng, phone, setDefault } = req.body as {
+      label?: string;
+      addressText?: string;
+      landmark?: string;
+      lat?: number;
+      lng?: number;
+      phone?: string;
+      setDefault?: boolean;
+    };
+    const updated = updateCustomerAddress(
+      userId,
+      req.params.addressId,
+      {
+        ...(label !== undefined ? { label } : {}),
+        ...(addressText !== undefined ? { addressText } : {}),
+        ...(landmark !== undefined ? { landmark } : {}),
+        ...(lat !== undefined ? { lat: Number(lat) } : {}),
+        ...(lng !== undefined ? { lng: Number(lng) } : {}),
+        ...(phone !== undefined ? { phone } : {}),
+      },
+      Boolean(setDefault)
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'ไม่พบที่อยู่จัดส่งที่ต้องการแก้ไข' });
+      return;
+    }
+    res.json(updated);
+  });
+
+  app.delete('/api/customers/:userId/addresses/:addressId', (req, res) => {
+    const userId = sanitizeLineUserId(req.params.userId);
+    const updated = deleteCustomerAddress(userId, req.params.addressId);
+    if (!updated) {
+      res.status(404).json({ error: 'ไม่พบข้อมูลลูกค้า' });
+      return;
+    }
+    res.json(updated);
   });
 
   // Shops CRUD
@@ -1111,11 +1347,29 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Checkout -> Real PromptPay QR + Merchant Push Notification
+  // Checkout -> Real PromptPay QR + Delivery Snapshot + Merchant Push Notification
   app.post('/api/checkout', async (req, res) => {
     try {
-      const { userId = DEFAULT_USER_ID, note } = req.body as { userId?: string; note?: string };
-      const order = await performCheckout(userId, note);
+      const {
+        userId = DEFAULT_USER_ID,
+        note,
+        delivery,
+        saveAsAddress,
+        setAsDefault,
+      } = req.body as {
+        userId?: string;
+        note?: string;
+        delivery?: OrderDeliverySnapshot;
+        saveAsAddress?: boolean;
+        setAsDefault?: boolean;
+      };
+      const order = await performCheckout(
+        userId,
+        note,
+        delivery,
+        Boolean(saveAsAddress),
+        Boolean(setAsDefault)
+      );
       res.status(201).json(order);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'ไม่สามารถชำระเงินได้' });

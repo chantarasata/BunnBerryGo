@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
-import { ImagePlus, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
+import { ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
 import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
 import { api } from '../lib/api';
 import {
   formatBaht,
+  formatPhone,
   formatPromptPay,
   formatThaiDateTime,
   isToday,
   menuTypeLabel,
+  openStreetMapUrl,
   orderStatusMeta,
 } from '../lib/format';
 import { FoodImage } from './FoodImage';
@@ -413,6 +415,7 @@ export function MerchantView({
                       <tr>
                         <th className="py-3 px-4 font-medium">รหัสออเดอร์</th>
                         <th className="py-3 px-4 font-medium">รายการอาหาร</th>
+                        <th className="py-3 px-4 font-medium">ผู้รับ / ที่อยู่จัดส่ง</th>
                         <th className="py-3 px-4 font-medium text-right">ยอดรวม</th>
                         <th className="py-3 px-4 font-medium">สถานะ</th>
                         <th className="py-3 px-4 font-medium text-right">จัดการ</th>
@@ -437,6 +440,35 @@ export function MerchantView({
                               </ul>
                               {order.note && (
                                 <p className="text-xs text-[#5c635f] mt-1">หมายเหตุ: {order.note}</p>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 align-top max-w-[260px]">
+                              {order.delivery ? (
+                                <div className="space-y-0.5 text-xs">
+                                  <p className="font-medium text-[#171918]">
+                                    {order.delivery.customerName}
+                                  </p>
+                                  <p className="font-mono text-[#171918] tabular-nums">
+                                    โทร {formatPhone(order.delivery.phone)}
+                                  </p>
+                                  <p className="text-[#5c635f] leading-snug">
+                                    {order.delivery.addressLabel ? `[${order.delivery.addressLabel}] ` : ''}
+                                    {order.delivery.addressText}
+                                    {order.delivery.landmark ? ` (${order.delivery.landmark})` : ''}
+                                  </p>
+                                  <a
+                                    href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline pt-0.5"
+                                  >
+                                    <MapPin className="w-3 h-3" />
+                                    <span>ดูหมุดแผนที่</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[#8b928d]">รับเองที่ร้าน / ไม่ระบุที่อยู่</span>
                               )}
                             </td>
                             <td className="py-3.5 px-4 align-top text-right font-mono font-semibold text-[#171918] tabular-nums whitespace-nowrap">
