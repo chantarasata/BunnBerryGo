@@ -430,41 +430,41 @@ export function MerchantView({
       ) : (
         <>
           {/* 4-Column Unboxed Hairline KPI Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 py-5 px-6 bg-white border border-[#e4e6e1] rounded-lg">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 p-4 sm:py-5 sm:px-6 bg-white border border-[#e4e6e1] rounded-lg">
             <div>
               <p className="text-xs text-[#5c635f]">ออเดอร์วันนี้</p>
-              <p className="font-mono text-2xl font-semibold text-[#171918] tabular-nums mt-1">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-[#171918] tabular-nums mt-1">
                 {todayOrders.length}
               </p>
             </div>
             <div>
               <p className="text-xs text-[#5c635f]">ยอดขายวันนี้</p>
-              <p className="font-mono text-2xl font-semibold text-[#068448] tabular-nums mt-1">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-[#068448] tabular-nums mt-1">
                 {formatBaht(todayRevenue)}
               </p>
             </div>
             <div>
               <p className="text-xs text-[#5c635f]">เมนูที่เปิดขาย</p>
-              <p className="font-mono text-2xl font-semibold text-[#171918] tabular-nums mt-1">
+              <p className="font-mono text-xl sm:text-2xl font-semibold text-[#171918] tabular-nums mt-1">
                 {shopMenu.filter((m) => m.available).length}
                 <span className="text-sm font-normal text-[#5c635f] ml-1">/ {shopMenu.length}</span>
               </p>
             </div>
             <div>
               <p className="text-xs text-[#5c635f]">PromptPay รับเงิน</p>
-              <p className="font-mono text-base font-semibold text-[#171918] mt-2 truncate">
+              <p className="font-mono text-sm sm:text-base font-semibold text-[#171918] mt-1.5 sm:mt-2 truncate">
                 {formatPromptPay(currentShop.promptpayId)}
               </p>
             </div>
           </div>
 
           {/* Segmented Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-1 p-1 bg-[#f1f2ee] rounded-md">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+            <div className="flex items-center gap-1 p-1 bg-[#f1f2ee] rounded-md overflow-x-auto no-scrollbar max-w-full">
               <button
                 type="button"
                 onClick={() => setTab('orders')}
-                className={`px-4 py-1.5 text-sm font-medium rounded whitespace-nowrap transition-colors cursor-pointer ${
+                className={`px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-medium rounded whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   tab === 'orders'
                     ? 'bg-white text-[#171918] shadow-sm'
                     : 'text-[#5c635f] hover:text-[#171918]'
@@ -554,9 +554,132 @@ export function MerchantView({
                   </p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left border-collapse">
-                    <thead className="bg-[#f8f8f6] border-b border-[#e4e6e1] text-xs text-[#5c635f]">
+                <>
+                  {/* Mobile Orders Card List */}
+                  <div className="md:hidden divide-y divide-[#e4e6e1]">
+                    {visibleOrders.map((order) => {
+                      const meta = orderStatusMeta(order.status);
+                      return (
+                        <article key={`m-${order.orderId}`} className="p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <a
+                                href={`#order-${order.orderId}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  onOpenQr(order);
+                                }}
+                                className="font-mono text-sm font-semibold text-[#068448] hover:underline inline-flex items-center gap-1"
+                              >
+                                <span>#{order.orderId}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                              <p className="text-[11px] text-[#5c635f] mt-0.5">
+                                {formatThaiDateTime(order.createdAt)}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="font-mono text-sm font-semibold text-[#171918] tabular-nums">
+                                {formatBaht(order.total)}
+                              </p>
+                              <p className={`text-[11px] font-medium ${meta.textClass}`}>{meta.label}</p>
+                            </div>
+                          </div>
+
+                          <ul className="space-y-0.5 text-sm text-[#171918] border-t border-[#e4e6e1] pt-2.5">
+                            {order.items.map((item) => (
+                              <li key={`m-${order.orderId}-${item.itemId}`} className="flex items-center justify-between gap-2">
+                                <a
+                                  href={`#order-${order.orderId}`}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    onOpenQr(order);
+                                  }}
+                                  className="hover:text-[#068448] hover:underline truncate"
+                                >
+                                  {item.name}
+                                </a>
+                                <span className="text-[#5c635f] text-xs shrink-0">x{item.qty}</span>
+                              </li>
+                            ))}
+                          </ul>
+
+                          {order.deliveryType && (
+                            <p className="text-xs font-medium text-[#068448]">
+                              {deliveryTypeLabel(order.deliveryType)}
+                              {order.deliveryType === 'preorder' && order.deliverySlot
+                                ? ` · ${order.deliverySlot}`
+                                : order.deliveryType === 'instant' && typeof order.distanceKm === 'number'
+                                ? ` · ${order.distanceKm.toFixed(1)} กม.`
+                                : ''}
+                              {typeof order.shippingFee === 'number'
+                                ? ` (ค่าส่ง ${formatBaht(order.shippingFee)})`
+                                : ''}
+                            </p>
+                          )}
+
+                          {order.delivery ? (
+                            <div className="text-xs text-[#5c635f] bg-[#f8f8f6] rounded px-3 py-2 space-y-0.5 border border-[#e4e6e1]">
+                              <p className="font-medium text-[#171918]">
+                                {order.delivery.customerName} ·{' '}
+                                <span className="font-mono">{formatPhone(order.delivery.phone)}</span>
+                              </p>
+                              <p className="leading-snug">
+                                {order.delivery.addressLabel ? `[${order.delivery.addressLabel}] ` : ''}
+                                {order.delivery.addressText}
+                              </p>
+                              <a
+                                href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline pt-0.5"
+                              >
+                                <MapPin className="w-3 h-3" />
+                                <span>ดูหมุดแผนที่</span>
+                              </a>
+                            </div>
+                          ) : null}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => onOpenQr(order)}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[#171918] border border-[#e4e6e1] rounded-md bg-white hover:bg-[#f1f2ee] cursor-pointer whitespace-nowrap"
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>
+                                {order.deliveryProofUrl
+                                  ? 'ดูหลักฐานส่งของ'
+                                  : order.paymentSlipUrl
+                                  ? 'ดู QR / สลิป'
+                                  : 'ดูรายละเอียด'}
+                              </span>
+                            </button>
+                            {meta.next && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (meta.next === 'completed') {
+                                    openCompleteModal(order);
+                                  } else {
+                                    void onUpdateOrderStatus(order.orderId, meta.next!);
+                                  }
+                                }}
+                                className="flex-1 px-3 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] cursor-pointer whitespace-nowrap"
+                              >
+                                {meta.nextLabel}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Orders Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-sm text-left border-collapse">
+                      <thead className="bg-[#f8f8f6] border-b border-[#e4e6e1] text-xs text-[#5c635f]">
                       <tr>
                         <th className="py-3 px-4 font-medium">รหัสออเดอร์</th>
                         <th className="py-3 px-4 font-medium">รายการอาหาร</th>
@@ -728,6 +851,7 @@ export function MerchantView({
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
           )}
@@ -932,11 +1056,11 @@ export function MerchantView({
 
       {/* Modal: Register New Shop */}
       {showNewShop && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-black/40" onClick={() => setShowNewShop(false)} aria-hidden="true" />
           <form
             onSubmit={handleCreateShop}
-            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4"
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-t-2xl sm:rounded-lg shadow-xl p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-[#171918]">ลงทะเบียนร้านค้าใหม่</h3>
@@ -1029,11 +1153,11 @@ export function MerchantView({
 
       {/* Modal: Add / Edit Menu Item */}
       {showMenuModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-black/40" onClick={() => setShowMenuModal(false)} aria-hidden="true" />
           <form
             onSubmit={handleSaveMenu}
-            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-t-2xl sm:rounded-lg shadow-xl p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-[#171918]">
@@ -1205,11 +1329,11 @@ export function MerchantView({
 
       {/* Modal: Mark Order Completed with Optional Delivery Proof Photo */}
       {completingOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-black/40" onClick={closeCompleteModal} aria-hidden="true" />
           <form
             onSubmit={handleConfirmComplete}
-            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-t-2xl sm:rounded-lg shadow-xl p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>

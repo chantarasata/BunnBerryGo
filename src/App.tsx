@@ -208,12 +208,12 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#f8f8f6] text-[#171918]">
       {/* Strict 3-Zone Top Bar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#e4e6e1]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab(isMerchantMode ? 'merchant' : 'storefront')}
-            className="font-display text-lg font-bold tracking-tight text-[#171918] whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-base sm:text-lg font-bold tracking-tight text-[#171918] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Bunberry Delivery
           </button>
@@ -274,7 +274,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-5 sm:py-10">
         {loading ? (
           <div className="space-y-6 py-6" aria-busy="true">
             <div className="h-64 bg-[#eceee9] rounded-lg animate-pulse" />
@@ -416,7 +416,7 @@ export default function App() {
       {/* Subtle Transient Toast */}
       {toast && (
         <div
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#171918] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-lg whitespace-nowrap"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 bg-[#171918] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-lg max-w-[calc(100vw-2rem)] text-center"
           role="status"
         >
           {toast}

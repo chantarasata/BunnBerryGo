@@ -211,12 +211,12 @@ export function CartDrawer({
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative z-10 w-full max-w-lg bg-white h-full flex flex-col border-l border-[#e4e6e1] shadow-xl">
+      <div className="relative z-10 w-full max-w-lg bg-white h-[100dvh] flex flex-col border-l border-[#e4e6e1] shadow-xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#e4e6e1]">
-          <div>
-            <h2 className="text-lg font-semibold text-[#171918]">ตะกร้าของฉัน</h2>
-            <p className="text-xs text-[#5c635f] mt-0.5">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#e4e6e1] shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-semibold text-[#171918]">ตะกร้าของฉัน</h2>
+            <p className="text-xs text-[#5c635f] mt-0.5 truncate">
               {shop
                 ? `${shop.name} · PromptPay ${formatPromptPay(shop.promptpayId)}`
                 : `${itemCount} รายการ`}
@@ -225,7 +225,7 @@ export function CartDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 flex items-center justify-center rounded-md text-[#5c635f] hover:text-[#171918] hover:bg-[#f1f2ee] transition-colors cursor-pointer"
+            className="w-9 h-9 shrink-0 flex items-center justify-center rounded-md text-[#5c635f] hover:text-[#171918] hover:bg-[#f1f2ee] transition-colors cursor-pointer"
             aria-label="ปิดตะกร้า"
           >
             <X className="w-5 h-5" />
@@ -233,7 +233,7 @@ export function CartDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12">
               <ShoppingBag className="w-10 h-10 text-[#9aa29d] mb-3" strokeWidth={1.5} />
@@ -694,7 +694,7 @@ export function CartDrawer({
 
         {/* Footer */}
         {items.length > 0 && (
-          <div className="border-t border-[#e4e6e1] px-6 py-4 bg-[#f8f8f6] space-y-3.5">
+          <div className="border-t border-[#e4e6e1] px-4 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#f8f8f6] space-y-3 shrink-0">
             <div className="space-y-1.5 text-sm">
               <div className="flex items-center justify-between text-[#5c635f]">
                 <span>ค่าอาหาร ({itemCount} ที่)</span>

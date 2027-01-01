@@ -601,7 +601,7 @@ export function OrdersView({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                   <div>
                     <p className="text-[11px] text-[#5c635f] font-mono">
                       PromptPay {formatPromptPay(order.promptpayId)}
@@ -613,7 +613,7 @@ export function OrdersView({
                   <button
                     type="button"
                     onClick={() => onOpenQr(order)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <QrCode className="w-3.5 h-3.5" />
                     <span>

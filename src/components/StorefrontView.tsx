@@ -72,26 +72,26 @@ export function StorefrontView({
     cart?.items.find((i) => i.itemId === itemId)?.qty || 0;
 
   return (
-    <div className="space-y-16">
+    <div className="space-y-10 sm:space-y-16">
       {/* Split Editorial Hero */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch pt-2">
-        <div className="lg:col-span-5 flex flex-col justify-center space-y-6 py-4">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-10 items-stretch pt-1 sm:pt-2">
+        <div className="lg:col-span-5 flex flex-col justify-center space-y-4 sm:space-y-6 py-2 sm:py-4">
           <p className="text-xs font-medium text-[#068448] tracking-wide">
             สั่งอาหารชุมชน · รับเงินตรงผ่าน PromptPay
           </p>
           <h1
             className="font-display font-semibold text-[#171918] leading-[1.15] tracking-tight"
-            style={{ fontSize: 'clamp(2rem, 3.6vw, 3rem)', textWrap: 'balance' }}
+            style={{ fontSize: 'clamp(1.75rem, 3.6vw, 3rem)', textWrap: 'balance' }}
           >
             สั่งอาหารจากครัวใกล้บ้าน พร้อมสร้าง QR ชำระเงินอัตโนมัติ
           </h1>
-          <p className="text-base text-[#5c635f] leading-relaxed max-w-[46ch]">
+          <p className="text-sm sm:text-base text-[#5c635f] leading-relaxed max-w-[46ch]">
             เลือกเมนูประจำวันและเมนูพิเศษประจำวันจากร้านค้าใกล้บ้าน พร้อมสร้าง PromptPay QR ชำระเงินและติดตามสถานะออเดอร์ได้ทันที
           </p>
-          <div className="flex flex-wrap items-center gap-4 pt-1">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <a
               href="#menu-catalog"
-              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap"
             >
               <span>เลือกดูเมนูทั้งหมด</span>
               <ArrowRight className="w-4 h-4" />
@@ -113,7 +113,7 @@ export function StorefrontView({
           </div>
         </div>
 
-        <div className="lg:col-span-7 min-h-[280px] lg:min-h-[420px] rounded-lg overflow-hidden bg-[#f1f2ee]">
+        <div className="lg:col-span-7 min-h-[210px] sm:min-h-[280px] lg:min-h-[420px] rounded-lg overflow-hidden bg-[#f1f2ee]">
           <FoodImage
             src={HERO_IMAGE}
             alt="ชุดอาหารไทยโฮมเมดจากร้านค้าใน Bunberry Delivery"
