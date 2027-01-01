@@ -19,7 +19,7 @@ import {
   formatPhone,
   formatPromptPay,
   formatThaiDateTime,
-  openStreetMapUrl,
+  googleMapsUrl,
   orderStatusMeta,
 } from '../lib/format';
 import { deliveryTypeLabel } from '../lib/shipping';
@@ -356,13 +356,13 @@ export function OrdersView({
                             )}
                           </p>
                           <a
-                            href={openStreetMapUrl(addr.lat, addr.lng)}
+                            href={googleMapsUrl(addr.lat, addr.lng)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-[#068448] hover:underline whitespace-nowrap"
                           >
                             <MapPin className="w-3 h-3" />
-                            <span>ดูแผนที่</span>
+                            <span>เปิดใน Google Maps</span>
                             <ExternalLink className="w-2.5 h-2.5" />
                           </a>
                         </div>
@@ -581,13 +581,13 @@ export function OrdersView({
                           โทร {formatPhone(order.delivery.phone)}
                         </span>
                         <a
-                          href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                          href={googleMapsUrl(order.delivery.lat, order.delivery.lng)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline"
                         >
                           <MapPin className="w-3 h-3" />
-                          <span>ดูแผนที่</span>
+                          <span>เปิดใน Google Maps</span>
                           <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                       </div>

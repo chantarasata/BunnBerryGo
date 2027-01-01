@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Clock, ExternalLink, MapPin, Minus, Phone, Plus, ShoppingBag, Trash2, UserCheck, X, Zap } from 'lucide-react';
 import type { Cart, CustomerProfile, DeliveryType, OrderDeliverySnapshot, Shop } from '../types';
-import { formatBaht, formatPhone, formatPromptPay, openStreetMapUrl } from '../lib/format';
+import { formatBaht, formatPhone, formatPromptPay, googleMapsUrl } from '../lib/format';
 import {
   INSTANT_BASE_FEE,
   INSTANT_BASE_KM,
@@ -445,14 +445,15 @@ export function CartDrawer({
                         {selectedAddress.landmark ? ` (${selectedAddress.landmark})` : ''}
                       </p>
                       <a
-                        href={openStreetMapUrl(selectedAddress.lat, selectedAddress.lng)}
+                        href={googleMapsUrl(selectedAddress.lat, selectedAddress.lng)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-[#068448] hover:underline pt-0.5"
                       >
                         <MapPin className="w-3 h-3" />
-                        <span className="font-mono tabular-nums">
-                          {selectedAddress.lat.toFixed(5)}, {selectedAddress.lng.toFixed(5)}
+                        <span>เปิดใน Google Maps</span>
+                        <span className="font-mono tabular-nums text-[#5c635f]">
+                          ({selectedAddress.lat.toFixed(5)}, {selectedAddress.lng.toFixed(5)})
                         </span>
                         <ExternalLink className="w-2.5 h-2.5" />
                       </a>

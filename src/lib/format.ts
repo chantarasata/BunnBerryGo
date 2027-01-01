@@ -141,6 +141,10 @@ export function formatWeekdaysThai(days?: number[] | null): string {
   return labels.length > 0 ? labels.join(', ') : 'แสดงทุกวัน';
 }
 
+export function googleMapsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
 export function openStreetMapUrl(lat: number, lng: number): string {
   return `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(6)}/${lng.toFixed(6)}`;
 }

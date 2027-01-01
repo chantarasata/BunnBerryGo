@@ -6,7 +6,7 @@ import {
   formatPhone,
   formatPromptPay,
   formatThaiDateTime,
-  openStreetMapUrl,
+  googleMapsUrl,
   orderStatusMeta,
 } from '../lib/format';
 import { deliveryTypeLabel } from '../lib/shipping';
@@ -186,13 +186,13 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
                 {order.delivery.landmark ? ` (${order.delivery.landmark})` : ''}
               </p>
               <a
-                href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                href={googleMapsUrl(order.delivery.lat, order.delivery.lng)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline pt-0.5"
               >
                 <MapPin className="w-3 h-3" />
-                <span>เปิดหมุดแผนที่ (OpenStreetMap)</span>
+                <span>เปิดใน Google Maps</span>
                 <ExternalLink className="w-2.5 h-2.5" />
               </a>
             </div>

@@ -11,7 +11,7 @@ import {
   formatWeekdaysThai,
   isToday,
   menuTypeLabel,
-  openStreetMapUrl,
+  googleMapsUrl,
   orderStatusMeta,
   sortWeekdays,
 } from '../lib/format';
@@ -629,13 +629,13 @@ export function MerchantView({
                                 {order.delivery.addressText}
                               </p>
                               <a
-                                href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                                href={googleMapsUrl(order.delivery.lat, order.delivery.lng)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline pt-0.5"
                               >
                                 <MapPin className="w-3 h-3" />
-                                <span>ดูหมุดแผนที่</span>
+                                <span>เปิดใน Google Maps</span>
                               </a>
                             </div>
                           ) : null}
@@ -770,13 +770,13 @@ export function MerchantView({
                                     {order.delivery.landmark ? ` (${order.delivery.landmark})` : ''}
                                   </p>
                                   <a
-                                    href={openStreetMapUrl(order.delivery.lat, order.delivery.lng)}
+                                    href={googleMapsUrl(order.delivery.lat, order.delivery.lng)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 font-medium text-[#068448] hover:underline pt-0.5"
                                   >
                                     <MapPin className="w-3 h-3" />
-                                    <span>ดูหมุดแผนที่</span>
+                                    <span>เปิดใน Google Maps</span>
                                     <ExternalLink className="w-2.5 h-2.5" />
                                   </a>
                                 </div>

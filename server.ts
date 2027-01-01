@@ -421,7 +421,7 @@ async function performCheckout(
       ? `รูปแบบ: พรีออเดอร์ (${shipping.deliverySlot})\nค่าขนส่ง: ${shipping.shippingFee} บาท`
       : `รูปแบบ: ส่งทันที (${shipping.distanceKm?.toFixed(1)} กม.)\nค่าขนส่ง: ${shipping.shippingFee} บาท`;
   const deliveryLines = normalizedDelivery
-    ? `\nผู้รับ: ${normalizedDelivery.customerName}\nโทร: ${normalizedDelivery.phone}\nส่งที่: ${normalizedDelivery.addressLabel ? `[${normalizedDelivery.addressLabel}] ` : ''}${normalizedDelivery.addressText}${normalizedDelivery.landmark ? ` (${normalizedDelivery.landmark})` : ''}\nแผนที่: https://www.openstreetmap.org/?mlat=${normalizedDelivery.lat}&mlon=${normalizedDelivery.lng}#map=16/${normalizedDelivery.lat}/${normalizedDelivery.lng}`
+    ? `\nผู้รับ: ${normalizedDelivery.customerName}\nโทร: ${normalizedDelivery.phone}\nส่งที่: ${normalizedDelivery.addressLabel ? `[${normalizedDelivery.addressLabel}] ` : ''}${normalizedDelivery.addressText}${normalizedDelivery.landmark ? ` (${normalizedDelivery.landmark})` : ''}\nแผนที่: https://www.google.com/maps/search/?api=1&query=${normalizedDelivery.lat.toFixed(6)},${normalizedDelivery.lng.toFixed(6)}`
     : '';
   const notifyText = `มีออเดอร์ใหม่ #${order.orderId}\nร้าน: ${shop.name}\n${itemSummary}\nค่าอาหาร: ${subtotal} บาท\n${shippingSummary}\nรวมชำระ: ${order.total} บาท${deliveryLines}`;
 
