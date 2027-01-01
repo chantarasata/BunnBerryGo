@@ -407,6 +407,14 @@ async function performCheckout(
   }
 
   const normalizedType: DeliveryType = deliveryType === 'instant' ? 'instant' : 'preorder';
+  const shopAllowsPreorder = shop.allowPreorder !== false;
+  const shopAllowsInstant = shop.allowInstant !== false;
+  if (normalizedType === 'preorder' && !shopAllowsPreorder) {
+    throw new Error('ร้านนี้ปิดให้บริการจัดส่งแบบพรีออเดอร์ชั่วคราว');
+  }
+  if (normalizedType === 'instant' && !shopAllowsInstant) {
+    throw new Error('ร้านนี้ปิดให้บริการจัดส่งทันทีชั่วคราว');
+  }
   if (normalizedType === 'preorder' && !isValidPreorderSlot(deliverySlot)) {
     throw new Error('กรุณาเลือกช่วงเวลาจัดส่งสำหรับพรีออเดอร์');
   }
@@ -1308,6 +1316,8 @@ async function startServer() {
       lat,
       lng,
       coverUrl,
+      allowPreorder,
+      allowInstant,
     } = req.body as {
       ownerUserId?: string;
       name?: string;
@@ -1317,6 +1327,8 @@ async function startServer() {
       lat?: number;
       lng?: number;
       coverUrl?: string | null;
+      allowPreorder?: boolean;
+      allowInstant?: boolean;
     };
     const cleanOwnerUserId = sanitizeLineUserId(ownerUserId) || DEFAULT_USER_ID;
     if (!name || !name.trim()) {
@@ -1328,6 +1340,12 @@ async function startServer() {
       res.status(400).json({ error: 'กรุณาระบุเบอร์ PromptPay 10 หลัก หรือเลขบัตรประชาชน 13 หลัก' });
       return;
     }
+    const nextAllowPreorder = allowPreorder !== false;
+    const nextAllowInstant = allowInstant !== false;
+    if (!nextAllowPreorder && !nextAllowInstant) {
+      res.status(400).json({ error: 'กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)' });
+      return;
+    }
     ensureCustomer(cleanOwnerUserId);
     const parsedLat = lat !== undefined ? Number(lat) : undefined;
     const parsedLng = lng !== undefined ? Number(lng) : undefined;
@@ -1335,6 +1353,8 @@ async function startServer() {
       addressText,
       lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
       lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
+      allowPreorder: nextAllowPreorder,
+      allowInstant: nextAllowInstant,
     });
     try {
       const qr = await generateShopPromptPayQR(shop.shopId, cleanPP);
@@ -1346,7 +1366,18 @@ async function startServer() {
   });
 
   app.put('/api/shops/:shopId', async (req, res) => {
-    const { userId, name, description, promptpayId, addressText, lat, lng, coverUrl } = req.body as {
+    const {
+      userId,
+      name,
+      description,
+      promptpayId,
+      addressText,
+      lat,
+      lng,
+      coverUrl,
+      allowPreorder,
+      allowInstant,
+    } = req.body as {
       userId?: string;
       name?: string;
       description?: string;
@@ -1355,6 +1386,8 @@ async function startServer() {
       lat?: number;
       lng?: number;
       coverUrl?: string | null;
+      allowPreorder?: boolean;
+      allowInstant?: boolean;
     };
     const existing = getShopById(req.params.shopId);
     if (!existing) {
@@ -1367,6 +1400,14 @@ async function startServer() {
         res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไขร้านค้านี้' });
         return;
       }
+    }
+    const nextAllowPreorder =
+      allowPreorder !== undefined ? Boolean(allowPreorder) : existing.allowPreorder !== false;
+    const nextAllowInstant =
+      allowInstant !== undefined ? Boolean(allowInstant) : existing.allowInstant !== false;
+    if (!nextAllowPreorder && !nextAllowInstant) {
+      res.status(400).json({ error: 'กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)' });
+      return;
     }
     let cleanPP: string | undefined;
     if (promptpayId !== undefined) {
@@ -1397,6 +1438,8 @@ async function startServer() {
       lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
       ...(nextPromptPayQrUrl ? { promptpayQrUrl: nextPromptPayQrUrl } : {}),
       coverUrl,
+      allowPreorder: nextAllowPreorder,
+      allowInstant: nextAllowInstant,
     });
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบร้านค้า' });

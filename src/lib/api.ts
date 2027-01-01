@@ -158,6 +158,8 @@ export const api = {
     lat?: number;
     lng?: number;
     coverUrl?: string | null;
+    allowPreorder?: boolean;
+    allowInstant?: boolean;
   }) =>
     request<Shop>('/api/shops', {
       method: 'POST',
@@ -167,7 +169,18 @@ export const api = {
   updateShop: (
     shopId: string,
     payload: Partial<
-      Pick<Shop, 'name' | 'promptpayId' | 'description' | 'addressText' | 'lat' | 'lng' | 'coverUrl'>
+      Pick<
+        Shop,
+        | 'name'
+        | 'promptpayId'
+        | 'description'
+        | 'addressText'
+        | 'lat'
+        | 'lng'
+        | 'coverUrl'
+        | 'allowPreorder'
+        | 'allowInstant'
+      >
     >
   ) =>
     request<Shop>(`/api/shops/${shopId}`, {

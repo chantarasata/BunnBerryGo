@@ -345,6 +345,15 @@ function save() {
   persistDatabase(db);
 }
 
+function normalizeShopDeliveryFlags(shop: Shop): Shop {
+  const allowPreorder = shop.allowPreorder !== false;
+  const allowInstant = shop.allowInstant !== false;
+  if (!allowPreorder && !allowInstant) {
+    return { ...shop, allowPreorder: true, allowInstant: false };
+  }
+  return { ...shop, allowPreorder, allowInstant };
+}
+
 // Shops
 export function createShop(
   ownerUserId: string,
@@ -352,10 +361,18 @@ export function createShop(
   promptpayId: string,
   description?: string,
   coverUrl?: string | null,
-  location?: { addressText?: string; lat?: number; lng?: number }
+  location?: {
+    addressText?: string;
+    lat?: number;
+    lng?: number;
+    allowPreorder?: boolean;
+    allowInstant?: boolean;
+  }
 ): Shop {
   const shopId = nanoid(6);
-  const shop: Shop = {
+  const rawAllowPreorder = location?.allowPreorder !== false;
+  const rawAllowInstant = location?.allowInstant !== false;
+  const shop: Shop = normalizeShopDeliveryFlags({
     shopId,
     name: name.trim(),
     description: description?.trim() || '',
@@ -365,8 +382,10 @@ export function createShop(
     lat: typeof location?.lat === 'number' && Number.isFinite(location.lat) ? location.lat : 13.7795,
     lng: typeof location?.lng === 'number' && Number.isFinite(location.lng) ? location.lng : 100.5449,
     coverUrl: coverUrl || null,
+    allowPreorder: rawAllowPreorder,
+    allowInstant: rawAllowInstant,
     createdAt: Date.now(),
-  };
+  });
   db.shops[shopId] = shop;
   save();
   return shop;
@@ -377,13 +396,26 @@ export function updateShop(
   patch: Partial<
     Pick<
       Shop,
-      'name' | 'description' | 'promptpayId' | 'addressText' | 'lat' | 'lng' | 'promptpayQrUrl' | 'coverUrl'
+      | 'name'
+      | 'description'
+      | 'promptpayId'
+      | 'addressText'
+      | 'lat'
+      | 'lng'
+      | 'promptpayQrUrl'
+      | 'coverUrl'
+      | 'allowPreorder'
+      | 'allowInstant'
     >
   >
 ): Shop | null {
   const existing = db.shops[shopId];
   if (!existing) return null;
-  db.shops[shopId] = {
+  const nextAllowPreorder =
+    patch.allowPreorder !== undefined ? Boolean(patch.allowPreorder) : existing.allowPreorder !== false;
+  const nextAllowInstant =
+    patch.allowInstant !== undefined ? Boolean(patch.allowInstant) : existing.allowInstant !== false;
+  db.shops[shopId] = normalizeShopDeliveryFlags({
     ...existing,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
     ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
@@ -393,7 +425,9 @@ export function updateShop(
     ...(typeof patch.lng === 'number' && Number.isFinite(patch.lng) ? { lng: patch.lng } : {}),
     ...(patch.promptpayQrUrl !== undefined ? { promptpayQrUrl: patch.promptpayQrUrl } : {}),
     ...(patch.coverUrl !== undefined ? { coverUrl: patch.coverUrl } : {}),
-  };
+    allowPreorder: nextAllowPreorder,
+    allowInstant: nextAllowInstant,
+  });
   save();
   return db.shops[shopId];
 }
@@ -411,17 +445,21 @@ export function deleteShop(shopId: string): boolean {
 }
 
 export function getShopById(shopId: string): Shop | undefined {
-  return db.shops[shopId];
+  const shop = db.shops[shopId];
+  return shop ? normalizeShopDeliveryFlags(shop) : undefined;
 }
 
 export function getShopsByOwner(userId: string): Shop[] {
   return Object.values(db.shops)
     .filter((s) => s.ownerUserId === userId)
+    .map(normalizeShopDeliveryFlags)
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export function getAllShops(): Shop[] {
-  return Object.values(db.shops).sort((a, b) => a.createdAt - b.createdAt);
+  return Object.values(db.shops)
+    .map(normalizeShopDeliveryFlags)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 // Menu Items

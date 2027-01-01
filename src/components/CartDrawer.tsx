@@ -104,6 +104,17 @@ export function CartDrawer({
     }
   }, [customer]);
 
+  const allowPreorder = shop?.allowPreorder !== false;
+  const allowInstant = shop?.allowInstant !== false;
+
+  useEffect(() => {
+    if (deliveryType === 'preorder' && !allowPreorder && allowInstant) {
+      setDeliveryType('instant');
+    } else if (deliveryType === 'instant' && !allowInstant && allowPreorder) {
+      setDeliveryType('preorder');
+    }
+  }, [allowPreorder, allowInstant, deliveryType, shop?.shopId]);
+
   if (!open) return null;
 
   const items = cart?.items || [];
@@ -131,6 +142,15 @@ export function CartDrawer({
 
   async function handleCheckout() {
     setError(null);
+
+    if (deliveryType === 'preorder' && !allowPreorder) {
+      setError('ร้านนี้ปิดให้บริการจัดส่งแบบพรีออเดอร์ชั่วคราว');
+      return;
+    }
+    if (deliveryType === 'instant' && !allowInstant) {
+      setError('ร้านนี้ปิดให้บริการจัดส่งทันทีชั่วคราว');
+      return;
+    }
 
     let delivery: Omit<OrderDeliverySnapshot, 'userId'>;
     let shouldSaveAddress = false;
@@ -313,45 +333,69 @@ export function CartDrawer({
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setDeliveryType('preorder')}
-                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer space-y-1 ${
-                      deliveryType === 'preorder'
-                        ? 'border-[#068448] bg-[#f3faf6]'
-                        : 'border-[#e4e6e1] bg-white hover:border-[#b9c0bc]'
+                    disabled={!allowPreorder}
+                    onClick={() => {
+                      if (!allowPreorder) return;
+                      setDeliveryType('preorder');
+                    }}
+                    className={`p-3 rounded-md border text-left transition-colors space-y-1 ${
+                      !allowPreorder
+                        ? 'border-[#e4e6e1] bg-[#f8f8f6] opacity-60 cursor-not-allowed'
+                        : deliveryType === 'preorder'
+                        ? 'border-[#068448] bg-[#f3faf6] cursor-pointer'
+                        : 'border-[#e4e6e1] bg-white hover:border-[#b9c0bc] cursor-pointer'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#171918]">
-                      <Clock className={`w-3.5 h-3.5 ${deliveryType === 'preorder' ? 'text-[#068448]' : 'text-[#5c635f]'}`} />
-                      <span>พรีออเดอร์</span>
+                    <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[#171918]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className={`w-3.5 h-3.5 ${allowPreorder && deliveryType === 'preorder' ? 'text-[#068448]' : 'text-[#5c635f]'}`} />
+                        <span>พรีออเดอร์</span>
+                      </span>
+                      {!allowPreorder && (
+                        <span className="text-[10px] font-medium text-[#5c635f]">ปิดรับ</span>
+                      )}
                     </div>
-                    <p className="font-mono text-sm font-semibold text-[#068448] tabular-nums">
+                    <p className={`font-mono text-sm font-semibold tabular-nums ${allowPreorder ? 'text-[#068448]' : 'text-[#5c635f]'}`}>
                       {formatBaht(PREORDER_SHIPPING_FEE)}
                     </p>
                     <p className="text-[11px] text-[#5c635f] leading-snug">
-                      คงที่ต่อออเดอร์ · เลือกรอบเวลาได้
+                      {allowPreorder ? 'คงที่ต่อออเดอร์ · เลือกรอบเวลาได้' : 'ร้านปิดรับชั่วคราว'}
                     </p>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setDeliveryType('instant')}
-                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer space-y-1 ${
-                      deliveryType === 'instant'
-                        ? 'border-[#068448] bg-[#f3faf6]'
-                        : 'border-[#e4e6e1] bg-white hover:border-[#b9c0bc]'
+                    disabled={!allowInstant}
+                    onClick={() => {
+                      if (!allowInstant) return;
+                      setDeliveryType('instant');
+                    }}
+                    className={`p-3 rounded-md border text-left transition-colors space-y-1 ${
+                      !allowInstant
+                        ? 'border-[#e4e6e1] bg-[#f8f8f6] opacity-60 cursor-not-allowed'
+                        : deliveryType === 'instant'
+                        ? 'border-[#068448] bg-[#f3faf6] cursor-pointer'
+                        : 'border-[#e4e6e1] bg-white hover:border-[#b9c0bc] cursor-pointer'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#171918]">
-                      <Zap className={`w-3.5 h-3.5 ${deliveryType === 'instant' ? 'text-[#068448]' : 'text-[#5c635f]'}`} />
-                      <span>ส่งทันที</span>
+                    <div className="flex items-center justify-between gap-1 text-xs font-semibold text-[#171918]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Zap className={`w-3.5 h-3.5 ${allowInstant && deliveryType === 'instant' ? 'text-[#068448]' : 'text-[#5c635f]'}`} />
+                        <span>ส่งทันที</span>
+                      </span>
+                      {!allowInstant && (
+                        <span className="text-[10px] font-medium text-[#5c635f]">ปิดรับ</span>
+                      )}
                     </div>
-                    <p className="font-mono text-sm font-semibold text-[#068448] tabular-nums">
-                      {deliveryType === 'instant'
+                    <p className={`font-mono text-sm font-semibold tabular-nums ${allowInstant ? 'text-[#068448]' : 'text-[#5c635f]'}`}>
+                      {allowInstant && deliveryType === 'instant'
                         ? formatBaht(shippingPreview.shippingFee)
                         : `เริ่มต้น ${formatBaht(INSTANT_BASE_FEE)}`}
                     </p>
                     <p className="text-[11px] text-[#5c635f] leading-snug">
-                      {INSTANT_BASE_KM} กม.แรก {INSTANT_BASE_FEE} บ. · ถัดไป {INSTANT_EXTRA_FEE_PER_KM} บ./กม.
+                      {allowInstant
+                        ? `${INSTANT_BASE_KM} กม.แรก ${INSTANT_BASE_FEE} บ. · ถัดไป ${INSTANT_EXTRA_FEE_PER_KM} บ./กม.`
+                        : 'ร้านปิดรับชั่วคราว'}
                     </p>
                   </button>
                 </div>

@@ -11,7 +11,9 @@
       "lat": 13.7795,
       "lng": 100.5449,
       "addressText": "ซอยอารีย์ 2 ถนนพหลโยธิน เขตพญาไท กรุงเทพฯ",
-      "promptpayQrUrl": "/api/qr/shop-shop01.png"
+      "promptpayQrUrl": "/api/qr/shop-shop01.png",
+      "allowPreorder": true,
+      "allowInstant": true
     },
     "shop02": {
       "shopId": "shop02",

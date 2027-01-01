@@ -17,6 +17,8 @@ export interface Shop {
   lng?: number;
   promptpayQrUrl?: string | null;
   coverUrl?: string | null;
+  allowPreorder?: boolean;
+  allowInstant?: boolean;
   createdAt: number;
 }
 

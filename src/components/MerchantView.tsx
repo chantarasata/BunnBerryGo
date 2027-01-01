@@ -65,6 +65,8 @@ export function MerchantView({
   const [newShopAddress, setNewShopAddress] = useState('');
   const [newShopLat, setNewShopLat] = useState(DEFAULT_SHOP_LAT);
   const [newShopLng, setNewShopLng] = useState(DEFAULT_SHOP_LNG);
+  const [newAllowPreorder, setNewAllowPreorder] = useState(true);
+  const [newAllowInstant, setNewAllowInstant] = useState(true);
   const [shopFormError, setShopFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -76,6 +78,8 @@ export function MerchantView({
   const [editShopAddress, setEditShopAddress] = useState('');
   const [editShopLat, setEditShopLat] = useState(DEFAULT_SHOP_LAT);
   const [editShopLng, setEditShopLng] = useState(DEFAULT_SHOP_LNG);
+  const [editAllowPreorder, setEditAllowPreorder] = useState(true);
+  const [editAllowInstant, setEditAllowInstant] = useState(true);
   const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
   const [downloadingShopQr, setDownloadingShopQr] = useState(false);
 
@@ -99,6 +103,8 @@ export function MerchantView({
       setEditShopAddress(currentShop.addressText || '');
       setEditShopLat(currentShop.lat ?? DEFAULT_SHOP_LAT);
       setEditShopLng(currentShop.lng ?? DEFAULT_SHOP_LNG);
+      setEditAllowPreorder(currentShop.allowPreorder !== false);
+      setEditAllowInstant(currentShop.allowInstant !== false);
       setEditShopMsg(null);
     }
   }, [currentShop]);
@@ -311,6 +317,10 @@ export function MerchantView({
   async function handleCreateShop(e: React.FormEvent) {
     e.preventDefault();
     setShopFormError(null);
+    if (!newAllowPreorder && !newAllowInstant) {
+      setShopFormError('กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
+      return;
+    }
     setSaving(true);
     try {
       const created = await api.createShop({
@@ -320,6 +330,8 @@ export function MerchantView({
         addressText: newShopAddress,
         lat: newShopLat,
         lng: newShopLng,
+        allowPreorder: newAllowPreorder,
+        allowInstant: newAllowInstant,
       });
       await onRefresh();
       setActiveShopId(created.shopId);
@@ -329,6 +341,8 @@ export function MerchantView({
       setNewShopAddress('');
       setNewShopLat(DEFAULT_SHOP_LAT);
       setNewShopLng(DEFAULT_SHOP_LNG);
+      setNewAllowPreorder(true);
+      setNewAllowInstant(true);
       setShowNewShop(false);
       setTab('menu');
     } catch (err) {
@@ -342,6 +356,10 @@ export function MerchantView({
     e.preventDefault();
     if (!currentShop) return;
     setEditShopMsg(null);
+    if (!editAllowPreorder && !editAllowInstant) {
+      setEditShopMsg('กรุณาเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
+      return;
+    }
     setSaving(true);
     try {
       await api.updateShop(currentShop.shopId, {
@@ -351,9 +369,11 @@ export function MerchantView({
         addressText: editShopAddress,
         lat: editShopLat,
         lng: editShopLng,
+        allowPreorder: editAllowPreorder,
+        allowInstant: editAllowInstant,
       });
       await onRefresh();
-      setEditShopMsg('บันทึกข้อมูลร้าน พิกัด และ PromptPay เรียบร้อยแล้ว');
+      setEditShopMsg('บันทึกข้อมูลร้าน รูปแบบการจัดส่ง พิกัด และ PromptPay เรียบร้อยแล้ว');
     } catch (err) {
       setEditShopMsg(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     } finally {
@@ -386,6 +406,8 @@ export function MerchantView({
                   setEditShopAddress(nextShop.addressText || '');
                   setEditShopLat(nextShop.lat ?? DEFAULT_SHOP_LAT);
                   setEditShopLng(nextShop.lng ?? DEFAULT_SHOP_LNG);
+                  setEditAllowPreorder(nextShop.allowPreorder !== false);
+                  setEditAllowInstant(nextShop.allowInstant !== false);
                 }
               }}
               aria-label="เลือกร้านค้า"
@@ -1029,6 +1051,85 @@ export function MerchantView({
               <div className="space-y-2 pt-2 border-t border-[#e4e6e1]">
                 <div>
                   <label className="block text-xs font-medium text-[#171918]">
+                    รูปแบบการจัดส่งที่เปิดรับ <span className="text-red-600">*</span>
+                  </label>
+                  <p className="text-[11px] text-[#5c635f] mt-0.5">
+                    เลือกเปิดหรือปิดได้ตามต้องการ (ต้องเปิดอย่างน้อย 1 รูปแบบ)
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    aria-pressed={editAllowPreorder}
+                    onClick={() => {
+                      if (editAllowPreorder && !editAllowInstant) {
+                        setEditShopMsg('ต้องเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
+                        return;
+                      }
+                      setEditShopMsg(null);
+                      setEditAllowPreorder((prev) => !prev);
+                    }}
+                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer ${
+                      editAllowPreorder
+                        ? 'border-[#068448] bg-[#f3faf6]'
+                        : 'border-[#e4e6e1] bg-[#f8f8f6] opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#171918]">พรีออเดอร์</span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                          editAllowPreorder
+                            ? 'bg-[#068448] text-white'
+                            : 'bg-[#e4e6e1] text-[#5c635f]'
+                        }`}
+                      >
+                        {editAllowPreorder ? 'เปิดรับ' : 'ปิด'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5c635f] mt-1">
+                      ส่งตามรอบเวลา ค่าส่งคงที่
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={editAllowInstant}
+                    onClick={() => {
+                      if (editAllowInstant && !editAllowPreorder) {
+                        setEditShopMsg('ต้องเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ (พรีออเดอร์ หรือ ส่งทันที)');
+                        return;
+                      }
+                      setEditShopMsg(null);
+                      setEditAllowInstant((prev) => !prev);
+                    }}
+                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer ${
+                      editAllowInstant
+                        ? 'border-[#068448] bg-[#f3faf6]'
+                        : 'border-[#e4e6e1] bg-[#f8f8f6] opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#171918]">ส่งทันที</span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                          editAllowInstant
+                            ? 'bg-[#068448] text-white'
+                            : 'bg-[#e4e6e1] text-[#5c635f]'
+                        }`}
+                      >
+                        {editAllowInstant ? 'เปิดรับ' : 'ปิด'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5c635f] mt-1">
+                      คิดค่าส่งตามระยะทางจากร้าน
+                    </p>
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2 pt-2 border-t border-[#e4e6e1]">
+                <div>
+                  <label className="block text-xs font-medium text-[#171918]">
                     พิกัดร้านค้า (ใช้คำนวณระยะทางและค่าขนส่งแบบ "ส่งทันที")
                   </label>
                   <p className="text-[11px] text-[#5c635f] mt-0.5">
@@ -1119,6 +1220,73 @@ export function MerchantView({
                 placeholder="อาหารปรุงสดใหม่ ส่งไวในหมู่บ้าน"
                 className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448] resize-none"
               />
+            </div>
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#171918]">
+                รูปแบบการจัดส่งที่เปิดรับ (ต้องเปิดอย่างน้อย 1 รูปแบบ)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={newAllowPreorder}
+                  onClick={() => {
+                    if (newAllowPreorder && !newAllowInstant) {
+                      setShopFormError('ต้องเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ');
+                      return;
+                    }
+                    setShopFormError(null);
+                    setNewAllowPreorder((prev) => !prev);
+                  }}
+                  className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                    newAllowPreorder
+                      ? 'border-[#068448] bg-[#f3faf6]'
+                      : 'border-[#e4e6e1] bg-[#f8f8f6] opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-semibold text-[#171918]">พรีออเดอร์</span>
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                        newAllowPreorder
+                          ? 'bg-[#068448] text-white'
+                          : 'bg-[#e4e6e1] text-[#5c635f]'
+                      }`}
+                    >
+                      {newAllowPreorder ? 'เปิด' : 'ปิด'}
+                    </span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={newAllowInstant}
+                  onClick={() => {
+                    if (newAllowInstant && !newAllowPreorder) {
+                      setShopFormError('ต้องเปิดรูปแบบการจัดส่งอย่างน้อย 1 รูปแบบ');
+                      return;
+                    }
+                    setShopFormError(null);
+                    setNewAllowInstant((prev) => !prev);
+                  }}
+                  className={`p-2.5 rounded-md border text-left transition-colors cursor-pointer ${
+                    newAllowInstant
+                      ? 'border-[#068448] bg-[#f3faf6]'
+                      : 'border-[#e4e6e1] bg-[#f8f8f6] opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-semibold text-[#171918]">ส่งทันที</span>
+                    <span
+                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                        newAllowInstant
+                          ? 'bg-[#068448] text-white'
+                          : 'bg-[#e4e6e1] text-[#5c635f]'
+                      }`}
+                    >
+                      {newAllowInstant ? 'เปิด' : 'ปิด'}
+                    </span>
+                  </div>
+                </button>
+              </div>
             </div>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#171918]">
