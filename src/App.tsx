@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, MessageCircle, ShoppingBag, X } from 'lucide-react';
+import { CheckCircle2, ShoppingBag, X } from 'lucide-react';
 import type {
   Cart,
   CustomerProfile,
@@ -68,7 +68,6 @@ export default function App() {
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [activeQrOrder, setActiveQrOrder] = useState<Order | null>(null);
   const [returnedOrder, setReturnedOrder] = useState<Order | null>(null);
-  const [lineChatUrl, setLineChatUrl] = useState<string>('https://line.me/R/nv/chat');
   const [toast, setToast] = useState<string | null>(null);
   const [pendingCrossShopItem, setPendingCrossShopItem] = useState<{ item: MenuItem; qty: number } | null>(null);
 
@@ -91,9 +90,6 @@ export default function App() {
       setMenuItems(data.menuItems);
       setCart(data.cart);
       setOrders(data.orders);
-      if (data.lineStatus?.lineChatUrl) {
-        setLineChatUrl(data.lineStatus.lineChatUrl);
-      }
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลได้');
@@ -153,19 +149,6 @@ export default function App() {
     }
   }
 
-  function closeAndReturnToLine(targetUrl: string) {
-    try {
-      window.close();
-    } catch {
-      // Some browsers restrict closing non-script-opened tabs
-    }
-    window.setTimeout(() => {
-      if (!window.closed) {
-        window.location.assign(targetUrl);
-      }
-    }, 180);
-  }
-
   async function handleCheckout(payload: {
     note: string;
     delivery: Omit<OrderDeliverySnapshot, 'userId'>;
@@ -180,9 +163,7 @@ export default function App() {
       setCart(null);
       setCartOpen(false);
       setReturnedOrder(order);
-      showToast(`ส่งสรุปออเดอร์ #${order.orderId} และ QR ไปที่แชท LINE แล้ว`);
       void loadBootstrap();
-      closeAndReturnToLine(lineChatUrl);
     } finally {
       setCheckoutBusy(false);
     }
@@ -396,7 +377,7 @@ export default function App() {
         onSubmitPaymentSlip={handleSubmitPaymentSlip}
       />
 
-      {/* Checkout Completed -> Closing & Returning to LINE Chat */}
+      {/* Checkout Completed -> Prompt user to tap X to return to LINE */}
       {returnedOrder && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -404,51 +385,21 @@ export default function App() {
           aria-modal="true"
           aria-label={`สั่งซื้อสำเร็จ ${returnedOrder.orderId}`}
         >
-          <div
-            className="fixed inset-0 bg-black/45"
-            onClick={() => setReturnedOrder(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-sm bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 text-center space-y-4">
-            <button
-              type="button"
-              onClick={() => setReturnedOrder(null)}
-              className="absolute top-3 right-3 p-1 text-[#5c635f] hover:text-[#171918] cursor-pointer"
-              aria-label="ปิดหน้าต่าง"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="fixed inset-0 bg-black/50" aria-hidden="true" />
+          <div className="relative z-10 w-full max-w-sm bg-white border border-[#e4e6e1] rounded-xl shadow-xl p-6 text-center space-y-4">
             <div className="w-12 h-12 mx-auto rounded-full bg-[#eaf5ef] text-[#068448] flex items-center justify-center">
               <CheckCircle2 className="w-6 h-6" />
             </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-semibold text-[#171918]">
+            <div className="space-y-1.5">
+              <h3 className="text-lg font-semibold text-[#171918]">
                 สั่งซื้อสำเร็จ <span className="font-mono">#{returnedOrder.orderId}</span>
               </h3>
-              <p className="text-xs text-[#5c635f] leading-relaxed">
-                ส่งสรุปคำสั่งซื้อและ PromptPay QR ไปยังแชท LINE แล้ว กำลังปิดหน้านี้เพื่อกลับไปยังข้อความ LINE...
+              <p className="text-sm text-[#5c635f] leading-relaxed">
+                ส่งสรุปคำสั่งซื้อและ PromptPay QR ให้ทางแชท LINE เรียบร้อยแล้ว
               </p>
             </div>
-            <div className="flex flex-col gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => closeAndReturnToLine(lineChatUrl)}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>กลับไปที่แชท LINE</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = returnedOrder;
-                  setReturnedOrder(null);
-                  setActiveQrOrder(target);
-                }}
-                className="w-full py-2 text-xs font-medium text-[#5c635f] hover:text-[#171918] transition-colors cursor-pointer"
-              >
-                ดู QR บนหน้าเว็บ
-              </button>
+            <div className="rounded-lg bg-[#f6fbf8] border border-[#c6e4d3] px-4 py-3 text-sm font-medium text-[#068448] leading-relaxed">
+              กรุณากดปุ่ม <span className="font-semibold text-[#171918]">✕</span> ด้านบน เพื่อปิดหน้านี้และกลับไปที่แชท LINE
             </div>
           </div>
         </div>
