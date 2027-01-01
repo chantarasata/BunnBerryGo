@@ -137,11 +137,14 @@ export const api = {
   ) =>
     request<Shop>(`/api/shops/${shopId}`, {
       method: 'PUT',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, userId: getActiveUserId() }),
     }),
 
   deleteShop: (shopId: string) =>
-    request<{ ok: boolean }>(`/api/shops/${shopId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(
+      `/api/shops/${shopId}?userId=${encodeURIComponent(getActiveUserId())}`,
+      { method: 'DELETE' }
+    ),
 
   createMenuItem: (payload: {
     shopId: string;
@@ -153,7 +156,7 @@ export const api = {
   }) =>
     request<MenuItem>('/api/menu', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, userId: getActiveUserId() }),
     }),
 
   updateMenuItem: (
@@ -162,11 +165,14 @@ export const api = {
   ) =>
     request<MenuItem>(`/api/menu/${itemId}`, {
       method: 'PUT',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, userId: getActiveUserId() }),
     }),
 
   deleteMenuItem: (itemId: string) =>
-    request<{ ok: boolean }>(`/api/menu/${itemId}`, { method: 'DELETE' }),
+    request<{ ok: boolean }>(
+      `/api/menu/${itemId}?userId=${encodeURIComponent(getActiveUserId())}`,
+      { method: 'DELETE' }
+    ),
 
   uploadImage: (dataUrl: string) =>
     request<{ url: string }>('/api/upload', {
@@ -213,7 +219,7 @@ export const api = {
   updateOrderStatus: (orderId: string, status: OrderStatus) =>
     request<Order>(`/api/orders/${orderId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, userId: getActiveUserId() }),
     }),
 
   submitPaymentSlip: (orderId: string, dataUrl: string) =>

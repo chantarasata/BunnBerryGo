@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
 import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
 import { api } from '../lib/api';
@@ -14,27 +14,36 @@ import {
 } from '../lib/format';
 import { FoodImage } from './FoodImage';
 
+export type MerchantTab = 'orders' | 'menu' | 'shop';
+
 interface MerchantViewProps {
   shops: Shop[];
   menuItems: MenuItem[];
   orders: Order[];
+  activeUserId: string;
+  initialTab?: MerchantTab;
   onRefresh: () => Promise<void>;
   onOpenQr: (order: Order) => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
 }
 
-type MerchantTab = 'orders' | 'menu' | 'shop';
-
 export function MerchantView({
   shops,
   menuItems,
   orders,
+  activeUserId,
+  initialTab,
   onRefresh,
   onOpenQr,
   onUpdateOrderStatus,
 }: MerchantViewProps) {
-  const [activeShopId, setActiveShopId] = useState<string>(shops[0]?.shopId || '');
-  const [tab, setTab] = useState<MerchantTab>('orders');
+  const myShops = useMemo(
+    () => shops.filter((s) => s.ownerUserId === activeUserId),
+    [shops, activeUserId]
+  );
+
+  const [activeShopId, setActiveShopId] = useState<string>(myShops[0]?.shopId || '');
+  const [tab, setTab] = useState<MerchantTab>(initialTab || 'orders');
   const [orderScope, setOrderScope] = useState<'today' | 'all'>('today');
 
   // Shop creation modal state
@@ -46,11 +55,32 @@ export function MerchantView({
   const [saving, setSaving] = useState(false);
 
   // Edit active shop state
-  const currentShop = shops.find((s) => s.shopId === activeShopId) || shops[0];
+  const currentShop = myShops.find((s) => s.shopId === activeShopId) || myShops[0];
   const [editShopName, setEditShopName] = useState('');
   const [editShopPromptPay, setEditShopPromptPay] = useState('');
   const [editShopDesc, setEditShopDesc] = useState('');
   const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (currentShop && activeShopId !== currentShop.shopId) {
+      setActiveShopId(currentShop.shopId);
+    }
+  }, [currentShop, activeShopId]);
+
+  useEffect(() => {
+    if (currentShop) {
+      setEditShopName(currentShop.name);
+      setEditShopPromptPay(currentShop.promptpayId);
+      setEditShopDesc(currentShop.description || '');
+      setEditShopMsg(null);
+    }
+  }, [currentShop]);
 
   // Menu form state
   const [showMenuModal, setShowMenuModal] = useState(false);
@@ -229,17 +259,17 @@ export function MerchantView({
         <div>
           <h1 className="text-2xl font-semibold text-[#171918]">จัดการร้านค้า &amp; ออเดอร์</h1>
           <p className="text-sm text-[#5c635f] mt-1">
-            ลงทะเบียนร้าน ผูก PromptPay เพิ่มเมนูประจำวัน/พิเศษ และอัปเดตสถานะออเดอร์
+            จัดการร้านของคุณ ผูก PromptPay เพิ่มเมนูประจำวัน/พิเศษ และอัปเดตสถานะออเดอร์ได้โดยตรง
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          {shops.length > 0 && (
+          {myShops.length > 0 && (
             <select
               value={currentShop?.shopId || ''}
               onChange={(e) => {
                 const nextId = e.target.value;
                 setActiveShopId(nextId);
-                const nextShop = shops.find((s) => s.shopId === nextId);
+                const nextShop = myShops.find((s) => s.shopId === nextId);
                 if (nextShop) {
                   setEditShopName(nextShop.name);
                   setEditShopPromptPay(nextShop.promptpayId);
@@ -249,7 +279,7 @@ export function MerchantView({
               aria-label="เลือกร้านค้า"
               className="bg-white border border-[#e4e6e1] rounded-md px-3 py-2 text-sm text-[#171918] focus:outline-none focus:border-[#068448]"
             >
-              {shops.map((s) => (
+              {myShops.map((s) => (
                 <option key={s.shopId} value={s.shopId}>
                   {s.name}
                 </option>
@@ -273,10 +303,16 @@ export function MerchantView({
       {!currentShop ? (
         <div className="py-16 text-center bg-white border border-[#e4e6e1] rounded-lg space-y-3">
           <Store className="w-10 h-10 text-[#9aa29d] mx-auto" strokeWidth={1.5} />
-          <p className="text-base font-medium text-[#171918]">ยังไม่มีร้านค้าในระบบ</p>
+          <p className="text-base font-medium text-[#171918]">บัญชีของคุณยังไม่มีร้านค้า</p>
+          <p className="text-sm text-[#5c635f]">
+            ร้านค้าที่ลงทะเบียนจะผูกกับบัญชีของคุณโดยอัตโนมัติ
+          </p>
           <button
             type="button"
-            onClick={() => setShowNewShop(true)}
+            onClick={() => {
+              setShopFormError(null);
+              setShowNewShop(true);
+            }}
             className="px-5 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] cursor-pointer"
           >
             ลงทะเบียนร้านค้าแรกของคุณ

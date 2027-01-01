@@ -150,7 +150,7 @@ export interface LineSimMessage {
   text?: string;
   imageUrl?: string;
   webLink?: {
-    target: 'storefront' | 'cart' | 'orders';
+    target: 'storefront' | 'cart' | 'orders' | 'merchant';
     title: string;
     description: string;
     buttonText: string;

@@ -491,7 +491,8 @@ export function quickActionFlex(
 export function orderOnWebFlex(
   baseUrl: string,
   options?: {
-    target?: 'storefront' | 'cart' | 'orders';
+    target?: 'storefront' | 'cart' | 'orders' | 'merchant';
+    mtab?: 'orders' | 'menu' | 'shop';
     title?: string;
     description?: string;
     buttonText?: string;
@@ -501,16 +502,24 @@ export function orderOnWebFlex(
   const origin = (baseUrl || 'https://your-domain.com').replace(/\/+$/, '');
   const target = options?.target || 'storefront';
   const uidQuery = options?.userId ? `&uid=${encodeURIComponent(options.userId)}` : '';
+  const mtabQuery = options?.mtab ? `&mtab=${encodeURIComponent(options.mtab)}` : '';
   const uri =
     target === 'cart'
       ? `${origin}/?tab=storefront&cart=1${uidQuery}`
       : target === 'orders'
       ? `${origin}/?tab=orders${uidQuery}`
+      : target === 'merchant'
+      ? `${origin}/?tab=merchant${mtabQuery}${uidQuery}`
       : `${origin}/?tab=storefront${uidQuery}`;
-  const title = options?.title || 'สั่งอาหารผ่านหน้าเว็บ';
+  const title =
+    options?.title || (target === 'merchant' ? 'ร้านค้าของฉัน' : 'สั่งอาหารผ่านหน้าเว็บ');
   const description =
-    options?.description || 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ';
-  const buttonText = options?.buttonText || 'ดูเมนูอาหาร';
+    options?.description ||
+    (target === 'merchant'
+      ? 'กดปุ่มด้านล่างเพื่อเปิดหน้าร้านค้าของฉัน จัดการร้าน เมนู และออเดอร์ได้ทันทีบนหน้าเว็บ'
+      : 'เลือกร้านค้า เมนูอาหาร ปรับจำนวนในตะกร้า และรับ PromptPay QR ได้ทันทีบนหน้าเว็บ');
+  const buttonText =
+    options?.buttonText || (target === 'merchant' ? 'เปิดหน้าร้านค้าของฉัน' : 'ดูเมนูอาหาร');
 
   return {
     type: 'flex' as const,
@@ -573,7 +582,7 @@ export function buildRichMenuSpecs(baseUrl = '') {
       areas: [
         {
           bounds: { x: 0, y: 0, width: 1250, height: 843 },
-          action: { type: 'postback', data: 'action=switchRole&role=merchant', displayText: 'ฉันเป็นแม่ค้า' },
+          action: { type: 'uri', label: 'ฉันเป็นแม่ค้า', uri: `${origin}/?tab=merchant` },
         },
         {
           bounds: { x: 1250, y: 0, width: 1250, height: 843 },
@@ -587,10 +596,22 @@ export function buildRichMenuSpecs(baseUrl = '') {
       name: 'merchant-menu',
       chatBarText: 'เมนูแม่ค้า',
       areas: [
-        { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: { type: 'message', text: 'ลงทะเบียนร้านค้า' } },
-        { bounds: { x: 833, y: 0, width: 833, height: 843 }, action: { type: 'message', text: 'เพิ่มเมนูประจำวัน' } },
-        { bounds: { x: 1666, y: 0, width: 834, height: 843 }, action: { type: 'message', text: 'เพิ่มเมนูพิเศษ' } },
-        { bounds: { x: 0, y: 843, width: 833, height: 843 }, action: { type: 'message', text: 'ดูออเดอร์วันนี้' } },
+        {
+          bounds: { x: 0, y: 0, width: 833, height: 843 },
+          action: { type: 'uri', label: 'ลงทะเบียนร้านค้า', uri: `${origin}/?tab=merchant&mtab=shop` },
+        },
+        {
+          bounds: { x: 833, y: 0, width: 833, height: 843 },
+          action: { type: 'uri', label: 'เพิ่มเมนูประจำวัน', uri: `${origin}/?tab=merchant&mtab=menu` },
+        },
+        {
+          bounds: { x: 1666, y: 0, width: 834, height: 843 },
+          action: { type: 'uri', label: 'เพิ่มเมนูพิเศษ', uri: `${origin}/?tab=merchant&mtab=menu` },
+        },
+        {
+          bounds: { x: 0, y: 843, width: 833, height: 843 },
+          action: { type: 'uri', label: 'ดูออเดอร์วันนี้', uri: `${origin}/?tab=merchant&mtab=orders` },
+        },
         {
           bounds: { x: 833, y: 843, width: 833, height: 843 },
           action: { type: 'uri', label: 'สั่งอาหาร', uri: `${origin}/?tab=storefront` },
@@ -621,7 +642,7 @@ export function buildRichMenuSpecs(baseUrl = '') {
         },
         {
           bounds: { x: 1250, y: 843, width: 1250, height: 843 },
-          action: { type: 'postback', data: 'action=switchRole&role=merchant', displayText: 'สลับเป็นแม่ค้า' },
+          action: { type: 'uri', label: 'สลับเป็นแม่ค้า', uri: `${origin}/?tab=merchant` },
         },
       ],
     },

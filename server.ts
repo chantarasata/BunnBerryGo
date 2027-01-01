@@ -420,14 +420,15 @@ async function handleSimulatorEvent(params: {
       if (role === 'merchant') {
         messages.push(
           makeBotMsg({
-            kind: 'text',
+            kind: 'open_web',
             roleContext: 'merchant',
-            text: 'สลับเป็นโหมดแม่ค้าแล้ว\nเลือกเมนูด้านล่างเพื่อลงทะเบียนร้านค้า เพิ่มเมนูประจำวัน/พิเศษ หรือดูออเดอร์วันนี้ได้เลย',
-            quickReply: [
-              { label: 'ลงทะเบียนร้านค้า', actionType: 'message', text: 'ลงทะเบียนร้านค้า' },
-              { label: 'เพิ่มเมนูประจำวัน', actionType: 'message', text: 'เพิ่มเมนูประจำวัน' },
-              { label: 'ดูออเดอร์วันนี้', actionType: 'message', text: 'ดูออเดอร์วันนี้' },
-            ],
+            webLink: {
+              target: 'merchant',
+              title: 'ร้านค้าของฉัน',
+              description:
+                'กดปุ่มด้านล่างเพื่อเปิดหน้าร้านค้าของฉัน จัดการร้าน เมนู และออเดอร์ได้ทันทีบนหน้าเว็บ',
+              buttonText: 'เปิดหน้าร้านค้าของฉัน',
+            },
           })
         );
       } else {
@@ -593,32 +594,18 @@ async function handleSimulatorEvent(params: {
     }
   }
 
-  // Handle Image upload in Merchant flow
+  // Redirect image uploads directly to the merchant web portal
   if (eventType === 'image' && params.imageUrl) {
-    if (state.step === 'WAIT_ITEM_PHOTO') {
-      const shopId = String(state.data.shopId || '');
-      const name = String(state.data.name || 'เมนูใหม่');
-      const price = Number(state.data.price || 0);
-      const type = (state.data.type === 'special' ? 'special' : 'daily') as MenuType;
-      const item = addMenuItem({ shopId, name, price, photoUrl: params.imageUrl, type });
-      clearState(userId);
-      didMutate = true;
-      messages.push(
-        makeBotMsg({
-          kind: 'text',
-          text: `เพิ่มเมนู "${item.name}" ราคา ${item.price} บาท พร้อมรูปเรียบร้อยแล้ว`,
-          quickReply: [
-            { label: 'เพิ่มเมนูอีก', actionType: 'message', text: 'เพิ่มเมนูประจำวัน' },
-            { label: 'สั่งอาหาร (ลองดูเมนู)', actionType: 'message', text: 'สั่งอาหาร' },
-          ],
-        })
-      );
-      return { messages, didMutate };
-    }
     messages.push(
       makeBotMsg({
-        kind: 'text',
-        text: 'หากต้องการเพิ่มรูปเมนู กรุณากด "เพิ่มเมนูประจำวัน" หรือ "เพิ่มเมนูพิเศษ" จากเมนูแม่ค้าก่อนครับ',
+        kind: 'open_web',
+        roleContext: 'merchant',
+        webLink: {
+          target: 'merchant',
+          title: 'จัดการรูปเมนูบนหน้าเว็บ',
+          description: 'กดปุ่มด้านล่างเพื่อเปิดหน้าร้านค้าของฉันและอัปโหลดรูปเมนูได้โดยตรงครับ',
+          buttonText: 'เปิดหน้าร้านค้าของฉัน',
+        },
       })
     );
     return { messages, didMutate };
@@ -726,142 +713,29 @@ async function handleSimulatorEvent(params: {
     return { messages, didMutate };
   }
 
-  // Merchant top-level commands
-  if (text === 'ลงทะเบียนร้านค้า') {
-    setState(userId, { role: 'merchant', step: 'WAIT_SHOP_NAME', data: {} });
-    messages.push(makeBotMsg({ kind: 'text', text: 'พิมพ์ชื่อร้านค้าของคุณ (เช่น ครัวป้าณีอาหารตามสั่ง)' }));
-    return { messages, didMutate };
-  }
-
-  if (text === 'เพิ่มเมนูประจำวัน' || text === 'เพิ่มเมนูพิเศษ') {
-    const shops = getShopsByOwner(userId);
-    if (shops.length === 0) {
-      messages.push(
-        makeBotMsg({
-          kind: 'text',
-          text: 'กรุณาลงทะเบียนร้านค้าก่อนเพิ่มเมนูครับ',
-          quickReply: [{ label: 'ลงทะเบียนร้านค้า', actionType: 'message', text: 'ลงทะเบียนร้านค้า' }],
-        })
-      );
-      return { messages, didMutate };
-    }
-    const type: MenuType = text === 'เพิ่มเมนูประจำวัน' ? 'daily' : 'special';
-    setState(userId, { role: 'merchant', step: 'WAIT_ITEM_NAME', data: { shopId: shops[0].shopId, type } });
-    messages.push(
-      makeBotMsg({
-        kind: 'text',
-        text: `เพิ่ม${type === 'daily' ? 'เมนูประจำวัน' : 'เมนูพิเศษ'}ให้ร้าน "${shops[0].name}"\nพิมพ์ชื่อเมนู เช่น ข้าวกะเพราหมูกรอบ`,
-      })
-    );
-    return { messages, didMutate };
-  }
-
-  if (text === 'ดูออเดอร์วันนี้') {
-    const shops = getShopsByOwner(userId);
-    if (shops.length === 0) {
-      messages.push(makeBotMsg({ kind: 'text', text: 'คุณยังไม่มีร้านค้า กด "ลงทะเบียนร้านค้า" เพื่อเริ่มต้นได้เลย' }));
-      return { messages, didMutate };
-    }
-    const allShopOrders = shops.flatMap((s) => getTodayOrdersByShop(s.shopId));
-    if (allShopOrders.length === 0) {
-      messages.push(makeBotMsg({ kind: 'text', text: 'วันนี้ยังไม่มีออเดอร์เข้ามาครับ' }));
-      return { messages, didMutate };
-    }
-    const summary = allShopOrders
-      .map(
-        (o) =>
-          `#${o.orderId} (${o.shopName}) รวม ${o.total} บาท\n` +
-          o.items.map((i) => `  - ${i.name} x${i.qty}`).join('\n')
-      )
-      .join('\n\n');
-    const grandTotal = allShopOrders.reduce((s, o) => s + o.total, 0);
-    messages.push(
-      makeBotMsg({
-        kind: 'text',
-        text: `ออเดอร์วันนี้ (${allShopOrders.length} รายการ)\n\n${summary}\n\nยอดรวมทั้งหมด: ${grandTotal} บาท`,
-      })
-    );
-    return { messages, didMutate };
-  }
-
-  // Merchant conversational multi-step flows
-  if (state.step === 'WAIT_SHOP_NAME' && text) {
-    setState(userId, { role: 'merchant', step: 'WAIT_SHOP_PROMPTPAY', data: { shopName: text } });
-    messages.push(
-      makeBotMsg({
-        kind: 'text',
-        text: 'พิมพ์เบอร์โทรศัพท์ (10 หลัก) หรือเลขบัตรประชาชน 13 หลักที่ผูกกับ PromptPay ของร้าน (ใช้รับเงินจากลูกค้า)',
-      })
-    );
-    return { messages, didMutate };
-  }
-
-  if (state.step === 'WAIT_SHOP_PROMPTPAY' && text) {
-    const cleanId = sanitizePromptPayId(text);
-    if (!isValidPromptPayId(cleanId)) {
-      messages.push(
-        makeBotMsg({
-          kind: 'text',
-          text: 'รูปแบบ PromptPay ไม่ถูกต้อง กรุณาพิมพ์เบอร์มือถือ 10 หลัก (ขึ้นต้นด้วย 0) หรือเลขบัตรประชาชน 13 หลัก',
-        })
-      );
-      return { messages, didMutate };
-    }
-    const shop = createShop(userId, String(state.data.shopName || 'ร้านค้าใหม่'), cleanId);
+  // Merchant top-level commands -> direct web portal (no Flex/chat management flows)
+  if (
+    text === 'ฉันเป็นแม่ค้า' ||
+    text === 'สลับเป็นแม่ค้า' ||
+    text === 'ร้านค้าของฉัน' ||
+    text === 'ลงทะเบียนร้านค้า' ||
+    text === 'ลงทะเบียนร้าน' ||
+    text === 'เพิ่มเมนูประจำวัน' ||
+    text === 'เพิ่มเมนูพิเศษ' ||
+    text === 'ดูออเดอร์วันนี้'
+  ) {
     setState(userId, { role: 'merchant', step: null, data: {} });
-    didMutate = true;
     messages.push(
       makeBotMsg({
-        kind: 'text',
-        text: `ลงทะเบียนร้าน "${shop.name}" สำเร็จ\nผูก PromptPay: ${cleanId}\n\nกดปุ่ม เพิ่มเมนูประจำวัน หรือ เพิ่มเมนูพิเศษ จากเมนูด้านล่างได้เลย`,
-        quickReply: [
-          { label: 'เพิ่มเมนูประจำวัน', actionType: 'message', text: 'เพิ่มเมนูประจำวัน' },
-          { label: 'เพิ่มเมนูพิเศษ', actionType: 'message', text: 'เพิ่มเมนูพิเศษ' },
-        ],
-      })
-    );
-    return { messages, didMutate };
-  }
-
-  if (state.step === 'WAIT_ITEM_NAME' && text) {
-    setState(userId, { step: 'WAIT_ITEM_PRICE', data: { ...state.data, name: text } });
-    messages.push(makeBotMsg({ kind: 'text', text: 'พิมพ์ราคา (ตัวเลข) เช่น 55' }));
-    return { messages, didMutate };
-  }
-
-  if (state.step === 'WAIT_ITEM_PRICE' && text) {
-    const price = parseFloat(text);
-    if (isNaN(price) || price <= 0) {
-      messages.push(makeBotMsg({ kind: 'text', text: 'กรุณาพิมพ์ราคาเป็นตัวเลขมากกว่า 0 เช่น 55' }));
-      return { messages, didMutate };
-    }
-    setState(userId, { step: 'WAIT_ITEM_PHOTO', data: { ...state.data, price } });
-    messages.push(
-      makeBotMsg({
-        kind: 'text',
-        text: 'ส่งรูปเมนู (กดปุ่มแนบรูปด้านซ้ายช่องแชท) หรือพิมพ์ "ข้าม" หากไม่มีรูป',
-        quickReply: [{ label: 'ข้าม', actionType: 'message', text: 'ข้าม' }],
-      })
-    );
-    return { messages, didMutate };
-  }
-
-  if (state.step === 'WAIT_ITEM_PHOTO' && text === 'ข้าม') {
-    const shopId = String(state.data.shopId || '');
-    const name = String(state.data.name || 'เมนูใหม่');
-    const price = Number(state.data.price || 0);
-    const type = (state.data.type === 'special' ? 'special' : 'daily') as MenuType;
-    const item = addMenuItem({ shopId, name, price, photoUrl: null, type });
-    clearState(userId);
-    didMutate = true;
-    messages.push(
-      makeBotMsg({
-        kind: 'text',
-        text: `เพิ่มเมนู "${item.name}" ราคา ${item.price} บาท เรียบร้อยแล้ว`,
-        quickReply: [
-          { label: 'เพิ่มเมนูประจำวัน', actionType: 'message', text: 'เพิ่มเมนูประจำวัน' },
-          { label: 'สั่งอาหาร', actionType: 'message', text: 'สั่งอาหาร' },
-        ],
+        kind: 'open_web',
+        roleContext: 'merchant',
+        webLink: {
+          target: 'merchant',
+          title: 'ร้านค้าของฉัน',
+          description:
+            'กดปุ่มด้านล่างเพื่อเปิดหน้าร้านค้าของฉัน จัดการร้าน เมนู และออเดอร์ได้ทันทีบนหน้าเว็บ',
+          buttonText: 'เปิดหน้าร้านค้าของฉัน',
+        },
       })
     );
     return { messages, didMutate };
@@ -874,7 +748,7 @@ async function handleSimulatorEvent(params: {
       webLink: {
         target: 'storefront',
         title: 'ต้องการสั่งอาหารใช่ไหมครับ?',
-        description: 'กดปุ่มด้านล่างเพื่อเปิดหน้าเว็บเลือกร้านและสั่งเมนูได้ทันที หรือเลือกเมนูแม่ค้าจาก Rich Menu ด้านล่าง',
+        description: 'กดปุ่มด้านล่างเพื่อเปิดหน้าเว็บเลือกร้านและสั่งเมนูได้ทันที หรือเลือกเมนูจาก Rich Menu ด้านล่าง',
         buttonText: 'ดูเมนูอาหาร',
       },
     })
@@ -1207,6 +1081,7 @@ async function startServer() {
       description?: string;
       coverUrl?: string | null;
     };
+    const cleanOwnerUserId = sanitizeLineUserId(ownerUserId) || DEFAULT_USER_ID;
     if (!name || !name.trim()) {
       res.status(400).json({ error: 'กรุณาระบุชื่อร้านค้า' });
       return;
@@ -1216,17 +1091,31 @@ async function startServer() {
       res.status(400).json({ error: 'กรุณาระบุเบอร์ PromptPay 10 หลัก หรือเลขบัตรประชาชน 13 หลัก' });
       return;
     }
-    const shop = createShop(ownerUserId, name, cleanPP, description, coverUrl);
+    ensureCustomer(cleanOwnerUserId);
+    const shop = createShop(cleanOwnerUserId, name, cleanPP, description, coverUrl);
     res.status(201).json(shop);
   });
 
   app.put('/api/shops/:shopId', (req, res) => {
-    const { name, description, promptpayId, coverUrl } = req.body as {
+    const { userId, name, description, promptpayId, coverUrl } = req.body as {
+      userId?: string;
       name?: string;
       description?: string;
       promptpayId?: string;
       coverUrl?: string | null;
     };
+    const existing = getShopById(req.params.shopId);
+    if (!existing) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    if (userId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (existing.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไขร้านค้านี้' });
+        return;
+      }
+    }
     let cleanPP: string | undefined;
     if (promptpayId !== undefined) {
       cleanPP = sanitizePromptPayId(promptpayId);
@@ -1244,6 +1133,19 @@ async function startServer() {
   });
 
   app.delete('/api/shops/:shopId', (req, res) => {
+    const existing = getShopById(req.params.shopId);
+    if (!existing) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    const rawUserId = req.query.userId ?? (req.body as { userId?: string } | undefined)?.userId;
+    if (rawUserId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(String(rawUserId)) || DEFAULT_USER_ID;
+      if (existing.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์ลบร้านค้านี้' });
+        return;
+      }
+    }
     const ok = deleteShop(req.params.shopId);
     if (!ok) {
       res.status(404).json({ error: 'ไม่พบร้านค้า' });
@@ -1260,7 +1162,8 @@ async function startServer() {
   });
 
   app.post('/api/menu', (req, res) => {
-    const { shopId, name, price, photoUrl, type, description } = req.body as {
+    const { userId, shopId, name, price, photoUrl, type, description } = req.body as {
+      userId?: string;
       shopId?: string;
       name?: string;
       price?: number;
@@ -1268,9 +1171,17 @@ async function startServer() {
       type?: MenuType;
       description?: string;
     };
-    if (!shopId || !getShopById(shopId)) {
+    const shop = shopId ? getShopById(shopId) : undefined;
+    if (!shopId || !shop) {
       res.status(400).json({ error: 'กรุณาเลือกร้านค้าที่ถูกต้อง' });
       return;
+    }
+    if (userId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์เพิ่มเมนูในร้านค้านี้' });
+        return;
+      }
     }
     if (!name || !name.trim()) {
       res.status(400).json({ error: 'กรุณาระบุชื่อเมนู' });
@@ -1293,7 +1204,29 @@ async function startServer() {
   });
 
   app.put('/api/menu/:itemId', (req, res) => {
-    const updated = updateMenuItem(req.params.itemId, req.body);
+    const existingItem = getAllMenuItems().find((m) => m.itemId === req.params.itemId);
+    if (!existingItem) {
+      res.status(404).json({ error: 'ไม่พบเมนู' });
+      return;
+    }
+    const { userId, ...updates } = req.body as {
+      userId?: string;
+      name?: string;
+      description?: string;
+      price?: number;
+      photoUrl?: string | null;
+      type?: MenuType;
+      available?: boolean;
+    };
+    if (userId !== undefined) {
+      const shop = getShopById(existingItem.shopId);
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (!shop || shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไขเมนูนี้' });
+        return;
+      }
+    }
+    const updated = updateMenuItem(req.params.itemId, updates);
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบเมนู' });
       return;
@@ -1302,6 +1235,20 @@ async function startServer() {
   });
 
   app.delete('/api/menu/:itemId', (req, res) => {
+    const existingItem = getAllMenuItems().find((m) => m.itemId === req.params.itemId);
+    if (!existingItem) {
+      res.status(404).json({ error: 'ไม่พบเมนู' });
+      return;
+    }
+    const rawUserId = req.query.userId ?? (req.body as { userId?: string } | undefined)?.userId;
+    if (rawUserId !== undefined) {
+      const shop = getShopById(existingItem.shopId);
+      const cleanUserId = sanitizeLineUserId(String(rawUserId)) || DEFAULT_USER_ID;
+      if (!shop || shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์ลบเมนูนี้' });
+        return;
+      }
+    }
     const ok = deleteMenuItem(req.params.itemId);
     if (!ok) {
       res.status(404).json({ error: 'ไม่พบเมนู' });
@@ -1390,10 +1337,23 @@ async function startServer() {
 
   app.patch('/api/orders/:orderId/status', (req, res) => {
     const allowed: OrderStatus[] = ['pending_payment', 'paid', 'preparing', 'completed'];
-    const { status } = req.body as { status?: OrderStatus };
+    const { status, userId } = req.body as { status?: OrderStatus; userId?: string };
     if (!status || !allowed.includes(status)) {
       res.status(400).json({ error: 'สถานะออเดอร์ไม่ถูกต้อง' });
       return;
+    }
+    const existingOrder = getOrderById(req.params.orderId);
+    if (!existingOrder) {
+      res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
+      return;
+    }
+    if (userId !== undefined) {
+      const shop = getShopById(existingOrder.shopId);
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (!shop || shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์อัปเดตออเดอร์ของร้านค้านี้' });
+        return;
+      }
     }
     const updated = updateOrderStatus(req.params.orderId, status);
     if (!updated) {

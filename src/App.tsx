@@ -15,7 +15,7 @@ import type {
 import { api, getActiveUserId } from './lib/api';
 import { StorefrontView } from './components/StorefrontView';
 import { LineSimulatorView } from './components/LineSimulatorView';
-import { MerchantView } from './components/MerchantView';
+import { MerchantView, type MerchantTab } from './components/MerchantView';
 import { OrdersView } from './components/OrdersView';
 import { CartDrawer } from './components/CartDrawer';
 import { OrderQrModal } from './components/OrderQrModal';
@@ -43,8 +43,18 @@ function getInitialCartOpen(): boolean {
   return new URLSearchParams(window.location.search).get('cart') === '1';
 }
 
+function getInitialMerchantTab(): MerchantTab {
+  if (typeof window === 'undefined') return 'orders';
+  const param = new URLSearchParams(window.location.search).get('mtab');
+  if (param === 'orders' || param === 'menu' || param === 'shop') {
+    return param;
+  }
+  return 'orders';
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(getInitialTab);
+  const [merchantTab, setMerchantTab] = useState<MerchantTab>(getInitialMerchantTab);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -324,6 +334,10 @@ export default function App() {
                   setCartOpen(true);
                 }}
                 onOpenOrders={() => setActiveTab('orders')}
+                onOpenMerchant={(subTab) => {
+                  if (subTab) setMerchantTab(subTab);
+                  setActiveTab('merchant');
+                }}
               />
             )}
 
@@ -332,6 +346,8 @@ export default function App() {
                 shops={shops}
                 menuItems={menuItems}
                 orders={orders}
+                activeUserId={activeUserId}
+                initialTab={merchantTab}
                 onRefresh={loadBootstrap}
                 onOpenQr={(order) => setActiveQrOrder(order)}
                 onUpdateOrderStatus={handleUpdateOrderStatus}

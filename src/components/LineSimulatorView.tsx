@@ -44,6 +44,7 @@ interface LineSimulatorViewProps {
   onOpenStorefront: () => void;
   onOpenCart: () => void;
   onOpenOrders: () => void;
+  onOpenMerchant: (subTab?: 'orders' | 'menu' | 'shop') => void;
 }
 
 type ActiveRichMenu = 'role-select' | 'customer-menu' | 'merchant-menu';
@@ -54,7 +55,7 @@ const INITIAL_MESSAGES: LineSimMessage[] = [
     sender: 'bot',
     timestamp: Date.now(),
     kind: 'text',
-    text: 'ยินดีต้อนรับสู่ Bunberry Delivery\nเลือกบทบาทจาก Rich Menu ด้านล่างได้เลยครับ\n\n• ฉันเป็นลูกค้า: กดเมนูด้านล่างเพื่อเปิดหน้าเว็บสั่งอาหาร ดูตะกร้า หรือประวัติออเดอร์ได้ทันที (ไม่ต้องพิมพ์ส่งข้อความ)\n• ฉันเป็นแม่ค้า: ลงทะเบียนร้านค้า เพิ่มเมนูประจำวัน/พิเศษ และดูออเดอร์วันนี้ผ่านแชทได้เหมือนเดิม',
+    text: 'ยินดีต้อนรับสู่ Bunberry Delivery\nเลือกบทบาทจาก Rich Menu ด้านล่างได้เลยครับ\n\n• ฉันเป็นลูกค้า: กดเมนูด้านล่างเพื่อเปิดหน้าเว็บสั่งอาหาร ดูตะกร้า หรือประวัติออเดอร์ได้ทันที\n• ฉันเป็นแม่ค้า: กดแล้วจะเปิดหน้า "ร้านค้าของฉัน" บนเว็บทันที โดยผูกสิทธิ์ร้านค้ากับบัญชี LINE ให้อัตโนมัติ ไม่ต้องจัดการผ่านแชท',
   },
 ];
 
@@ -68,6 +69,7 @@ export function LineSimulatorView({
   onOpenStorefront,
   onOpenCart,
   onOpenOrders,
+  onOpenMerchant,
 }: LineSimulatorViewProps) {
   const [messages, setMessages] = useState<LineSimMessage[]>(INITIAL_MESSAGES);
   const [richMenu, setRichMenu] = useState<ActiveRichMenu>('role-select');
@@ -181,6 +183,30 @@ export function LineSimulatorView({
       onOpenOrders();
       return;
     }
+    if (
+      trimmed === 'ฉันเป็นแม่ค้า' ||
+      trimmed === 'สลับเป็นแม่ค้า' ||
+      trimmed === 'ร้านค้าของฉัน'
+    ) {
+      setRichMenu('merchant-menu');
+      onOpenMerchant('orders');
+      return;
+    }
+    if (trimmed === 'ลงทะเบียนร้านค้า' || trimmed === 'ลงทะเบียนร้าน') {
+      setRichMenu('merchant-menu');
+      onOpenMerchant('shop');
+      return;
+    }
+    if (trimmed === 'เพิ่มเมนูประจำวัน' || trimmed === 'เพิ่มเมนูพิเศษ') {
+      setRichMenu('merchant-menu');
+      onOpenMerchant('menu');
+      return;
+    }
+    if (trimmed === 'ดูออเดอร์วันนี้') {
+      setRichMenu('merchant-menu');
+      onOpenMerchant('orders');
+      return;
+    }
     void dispatchEvent({ eventType: 'text', text: trimmed, userBubbleText: trimmed });
   }
 
@@ -194,7 +220,23 @@ export function LineSimulatorView({
       onOpenStorefront();
       return;
     }
+    if (item.text === 'ลงทะเบียนร้านค้า' || item.text === 'ลงทะเบียนร้าน') {
+      onOpenMerchant('shop');
+      return;
+    }
+    if (item.text === 'เพิ่มเมนูประจำวัน' || item.text === 'เพิ่มเมนูพิเศษ') {
+      onOpenMerchant('menu');
+      return;
+    }
+    if (item.text === 'ดูออเดอร์วันนี้') {
+      onOpenMerchant('orders');
+      return;
+    }
     if (item.actionType === 'postback' && item.data) {
+      if (item.data.includes('action=switchRole') && item.data.includes('role=merchant')) {
+        onOpenMerchant('orders');
+        return;
+      }
       void dispatchEvent({
         eventType: 'postback',
         postbackData: item.data,
@@ -214,6 +256,11 @@ export function LineSimulatorView({
   }
 
   function handleRichMenuSwitch(role: 'merchant' | 'customer', label: string) {
+    if (role === 'merchant') {
+      setRichMenu('merchant-menu');
+      onOpenMerchant('orders');
+      return;
+    }
     void dispatchEvent({
       eventType: 'postback',
       postbackData: `action=switchRole&role=${role}`,
@@ -352,6 +399,7 @@ export function LineSimulatorView({
                             onClick={() => {
                               if (msg.webLink!.target === 'cart') onOpenCart();
                               else if (msg.webLink!.target === 'orders') onOpenOrders();
+                              else if (msg.webLink!.target === 'merchant') onOpenMerchant('orders');
                               else onOpenStorefront();
                             }}
                             className="w-full py-2 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors cursor-pointer"
@@ -698,17 +746,7 @@ export function LineSimulatorView({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={
-                localState.step === 'WAIT_SHOP_NAME'
-                  ? 'พิมพ์ชื่อร้านค้า...'
-                  : localState.step === 'WAIT_SHOP_PROMPTPAY'
-                  ? 'เบอร์มือถือ 10 หลัก หรือบัตร 13 หลัก...'
-                  : localState.step === 'WAIT_ITEM_NAME'
-                  ? 'พิมพ์ชื่อเมนู...'
-                  : localState.step === 'WAIT_ITEM_PRICE'
-                  ? 'พิมพ์ราคา (ตัวเลข)...'
-                  : 'พิมพ์ข้อความ...'
-              }
+              placeholder="พิมพ์ข้อความ..."
               className="flex-1 bg-[#f1f2ee] rounded-md px-3 py-1.5 text-sm text-[#171918] placeholder:text-[#7c837f] focus:outline-none focus:ring-1 focus:ring-[#068448]"
             />
             <button
@@ -746,8 +784,10 @@ export function LineSimulatorView({
                     <button
                       type="button"
                       onClick={() => handleRichMenuSwitch('merchant', 'ฉันเป็นแม่ค้า')}
-                      className="flex flex-col items-center justify-center gap-1.5 bg-white hover:bg-[#eaf5ef] transition-colors cursor-pointer p-2"
+                      className="relative flex flex-col items-center justify-center gap-1.5 bg-white hover:bg-[#eaf5ef] transition-colors cursor-pointer p-2"
+                      title="เปิดหน้าร้านค้าของฉัน"
                     >
+                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2.5 right-3" />
                       <Store className="w-6 h-6 text-[#068448]" strokeWidth={1.75} />
                       <span className="text-xs font-semibold text-[#171918]">ฉันเป็นแม่ค้า</span>
                     </button>
@@ -797,8 +837,10 @@ export function LineSimulatorView({
                     <button
                       type="button"
                       onClick={() => handleRichMenuSwitch('merchant', 'สลับเป็นแม่ค้า')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#f1f2ee] transition-colors cursor-pointer"
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                      title="เปิดหน้าร้านค้าของฉัน"
                     >
+                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
                       <RefreshCw className="w-4.5 h-4.5 text-[#5c635f]" />
                       <span className="text-xs font-medium text-[#171918]">สลับเป็นแม่ค้า</span>
                     </button>
@@ -809,33 +851,41 @@ export function LineSimulatorView({
                   <div className="grid grid-cols-3 divide-x divide-y divide-[#e4e6e1] bg-white">
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('ลงทะเบียนร้านค้า')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      onClick={() => onOpenMerchant('shop')}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      title="เปิดหน้าข้อมูลร้านค้า"
                     >
+                      <ExternalLink className="w-2.5 h-2.5 text-[#5c635f] absolute top-1.5 right-2" />
                       <Store className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-[11px] font-medium text-[#171918] text-center">ลงทะเบียนร้าน</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('เพิ่มเมนูประจำวัน')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      onClick={() => onOpenMerchant('menu')}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      title="เปิดหน้าจัดการเมนู"
                     >
+                      <ExternalLink className="w-2.5 h-2.5 text-[#5c635f] absolute top-1.5 right-2" />
                       <Utensils className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-[11px] font-medium text-[#171918] text-center">เพิ่มเมนูประจำวัน</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('เพิ่มเมนูพิเศษ')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      onClick={() => onOpenMerchant('menu')}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      title="เปิดหน้าจัดการเมนูพิเศษ"
                     >
+                      <ExternalLink className="w-2.5 h-2.5 text-[#5c635f] absolute top-1.5 right-2" />
                       <Sparkles className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-[11px] font-medium text-[#171918] text-center">เพิ่มเมนูพิเศษ</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleRichMenuMessage('ดูออเดอร์วันนี้')}
-                      className="h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      onClick={() => onOpenMerchant('orders')}
+                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer px-1"
+                      title="เปิดหน้าออเดอร์วันนี้"
                     >
+                      <ExternalLink className="w-2.5 h-2.5 text-[#5c635f] absolute top-1.5 right-2" />
                       <ClipboardList className="w-4.5 h-4.5 text-[#068448]" />
                       <span className="text-[11px] font-medium text-[#171918] text-center">ดูออเดอร์วันนี้</span>
                     </button>
@@ -872,7 +922,7 @@ export function LineSimulatorView({
             ห้องแชทจำลอง LINE Bot &amp; Rich Menu
           </h2>
           <p className="text-sm text-[#5c635f] leading-relaxed">
-            ปุ่มฝั่งลูกค้าบน Rich Menu (สั่งอาหาร, ตะกร้าของฉัน, ประวัติคำสั่งซื้อ) ตั้งค่าเป็นแบบ <span className="font-mono text-[#171918]">uri</span> เพื่อเปิดหน้าเว็บสั่งอาหารโดยตรงโดยไม่ส่งข้อความผ่านแชท LINE ส่วนฝั่งแม่ค้ายังคงใช้งานผ่านแชทหรือหน้าเว็บได้ตามต้องการ
+            ทั้งปุ่มฝั่งลูกค้าและฝั่งแม่ค้าบน Rich Menu ตั้งค่าเป็นแบบ <span className="font-mono text-[#171918]">uri</span> เพื่อเปิดหน้าเว็บที่เกี่ยวข้องทันทีโดยไม่ส่ง Flex Message จัดการร้านผ่านแชท และเชื่อมโยงข้อมูลร้านค้า เมนู และออเดอร์ด้วยบัญชี LINE ของแต่ละคนโดยอัตโนมัติ
           </p>
         </div>
 
@@ -1018,17 +1068,20 @@ BASE_URL=https://your-domain.com`}
                 </pre>
               </div>
 
-              <div className="bg-[#eaf5ef] text-[#171918] rounded-md p-3 space-y-1 leading-relaxed">
+              <div className="bg-[#eaf5ef] text-[#171918] rounded-md p-3 space-y-1.5 leading-relaxed">
                 <p className="font-semibold text-[#068448]">
-                  เพื่อให้กดปุ่ม "สั่งอาหาร" ใน LINE จริงแล้วเปิดหน้าเว็บทันที (ไม่ต้องกดซ้ำ)
+                  เปิดหน้าเว็บตรงจาก LINE Rich Menu (ทั้งลูกค้าและแม่ค้า)
                 </p>
                 <p>
-                  ให้ตั้งค่าปุ่ม <strong>สั่งอาหาร</strong> บน Rich Menu ใน LINE Developers / Official Account Manager เป็นประเภท{' '}
-                  <code className="font-mono bg-white/80 px-1 rounded">uri</code> ชี้ไปที่{' '}
+                  ตั้งค่าปุ่ม <strong>สั่งอาหาร</strong> เป็น <code className="font-mono bg-white/80 px-1 rounded">uri</code> ชี้ไปที่{' '}
                   <code className="font-mono bg-white/80 px-1 rounded break-all">
                     {`${typeof window !== 'undefined' ? window.location.origin : ''}/?tab=storefront`}
                   </code>{' '}
-                  แทนแบบส่งข้อความ (Message)
+                  และตั้งค่าปุ่ม <strong>ฉันเป็นแม่ค้า / จัดการร้านค้า</strong> เป็น{' '}
+                  <code className="font-mono bg-white/80 px-1 rounded break-all">
+                    {`${typeof window !== 'undefined' ? window.location.origin : ''}/?tab=merchant`}
+                  </code>{' '}
+                  เพื่อเปิดหน้า "ร้านค้าของฉัน" โดยตรงทันที
                 </p>
               </div>
 
