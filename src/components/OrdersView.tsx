@@ -592,7 +592,13 @@ export function OrdersView({
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <QrCode className="w-3.5 h-3.5" />
-                    <span>ดู PromptPay QR</span>
+                    <span>
+                      {order.paymentSlipUrl
+                        ? 'ดู QR / สลิปโอนเงิน'
+                        : order.status === 'pending_payment'
+                        ? 'แนบสลิป / แจ้งชำระเงิน'
+                        : 'ดู PromptPay QR'}
+                    </span>
                   </button>
                 </div>
               </article>

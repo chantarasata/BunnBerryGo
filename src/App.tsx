@@ -192,6 +192,16 @@ export default function App() {
     }
   }
 
+  async function handleSubmitPaymentSlip(orderId: string, dataUrl: string) {
+    const updated = await api.submitPaymentSlip(orderId, dataUrl);
+    setOrders((prev) => prev.map((o) => (o.orderId === orderId ? updated : o)));
+    if (activeQrOrder?.orderId === orderId) {
+      setActiveQrOrder(updated);
+    }
+    await loadBootstrap();
+    showToast(`แนบสลิปและแจ้งชำระเงินออเดอร์ #${orderId} เรียบร้อยแล้ว`);
+  }
+
   function openQrByOrderId(orderId: string) {
     const found = orders.find((o) => o.orderId === orderId);
     if (found) setActiveQrOrder(found);
@@ -385,7 +395,7 @@ export default function App() {
       <OrderQrModal
         order={activeQrOrder}
         onClose={() => setActiveQrOrder(null)}
-        onMarkPaid={(orderId) => void handleUpdateOrderStatus(orderId, 'paid')}
+        onSubmitPaymentSlip={handleSubmitPaymentSlip}
       />
 
       {/* Cross-shop Cart Switch Confirmation Modal */}

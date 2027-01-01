@@ -534,10 +534,29 @@ export function saveOrder(order: Order): Order {
   return order;
 }
 
+export function getOrderById(orderId: string): Order | null {
+  return db.orders[orderId] || null;
+}
+
 export function updateOrderStatus(orderId: string, status: OrderStatus): Order | null {
   const existing = db.orders[orderId];
   if (!existing) return null;
   existing.status = status;
+  if (status === 'paid' && !existing.paidAt) {
+    existing.paidAt = Date.now();
+  }
+  save();
+  return existing;
+}
+
+export function attachOrderPaymentSlip(orderId: string, paymentSlipUrl: string): Order | null {
+  const existing = db.orders[orderId];
+  if (!existing) return null;
+  existing.paymentSlipUrl = paymentSlipUrl;
+  existing.paidAt = Date.now();
+  if (existing.status === 'pending_payment') {
+    existing.status = 'paid';
+  }
   save();
   return existing;
 }

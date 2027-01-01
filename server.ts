@@ -10,6 +10,7 @@ import {
   addCustomerAddress,
   addMenuItem,
   addToCart,
+  attachOrderPaymentSlip,
   clearCart,
   clearState,
   createShop,
@@ -24,6 +25,7 @@ import {
   getCustomerByUserId,
   getMenuByShop,
   getNotifications,
+  getOrderById,
   getOrderHistoryByCustomer,
   getOrdersByCustomerUserId,
   getShopById,
@@ -1399,6 +1401,87 @@ async function startServer() {
       return;
     }
     res.json(updated);
+  });
+
+  app.post('/api/orders/:orderId/payment-slip', async (req, res) => {
+    try {
+      const orderId = req.params.orderId;
+      const existing = getOrderById(orderId);
+      if (!existing) {
+        res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
+        return;
+      }
+
+      const { dataUrl } = req.body as { dataUrl?: string };
+      if (!dataUrl || typeof dataUrl !== 'string') {
+        res.status(400).json({ error: 'กรุณาแนบรูปสลิปโอนเงินก่อนแจ้งชำระเงิน' });
+        return;
+      }
+      const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match) {
+        res.status(400).json({ error: 'รองรับเฉพาะไฟล์รูปสลิป PNG, JPG หรือ WEBP เท่านั้น' });
+        return;
+      }
+      const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length > 5 * 1024 * 1024) {
+        res.status(400).json({ error: 'ขนาดไฟล์สลิปต้องไม่เกิน 5 MB' });
+        return;
+      }
+
+      const safeOrderId = orderId.replace(/[^a-zA-Z0-9_-]/g, '');
+      const filename = `slip-${safeOrderId}-${nanoid(6)}.${ext}`;
+      fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
+      const slipUrl = `/api/uploads/${filename}`;
+
+      const updated = attachOrderPaymentSlip(orderId, slipUrl);
+      if (!updated) {
+        res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
+        return;
+      }
+
+      const shop = getShopById(updated.shopId);
+      const customerName = updated.delivery?.customerName || 'ลูกค้า';
+      const notifyText = `ลูกค้าแจ้งชำระเงินพร้อมแนบสลิปแล้ว\nออเดอร์ #${updated.orderId}\nร้าน: ${updated.shopName}\nผู้รับ: ${customerName}\nยอดโอน: ${updated.total} บาท`;
+
+      pushNotification({
+        shopId: updated.shopId,
+        ownerUserId: shop?.ownerUserId || DEFAULT_USER_ID,
+        orderId: updated.orderId,
+        message: notifyText,
+        total: updated.total,
+      });
+
+      const lineClient = getLineClient();
+      const status = getLineStatus();
+      const baseUrl = (status.baseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+      if (lineClient && shop?.ownerUserId && shop.ownerUserId.startsWith('U')) {
+        try {
+          const fullSlipUrl = `${baseUrl}${slipUrl}`;
+          await lineClient.pushMessage({
+            to: shop.ownerUserId,
+            messages: [
+              { type: 'text', text: notifyText },
+              ...(fullSlipUrl.startsWith('https://')
+                ? [
+                    {
+                      type: 'image' as const,
+                      originalContentUrl: fullSlipUrl,
+                      previewImageUrl: fullSlipUrl,
+                    },
+                  ]
+                : []),
+            ],
+          });
+        } catch (err) {
+          console.error('LINE slip pushMessage failed:', err);
+        }
+      }
+
+      res.json(updated);
+    } catch {
+      res.status(500).json({ error: 'บันทึกสลิปโอนเงินไม่สำเร็จ กรุณาลองใหม่อีกครั้ง' });
+    }
   });
 
   app.get('/api/notifications', (req, res) => {

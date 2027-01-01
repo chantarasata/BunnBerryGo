@@ -84,6 +84,8 @@ export interface Order {
   promptpayId: string;
   qrUrl: string;
   qrDataUrl?: string;
+  paymentSlipUrl?: string | null;
+  paidAt?: number;
   note?: string;
   status: OrderStatus;
   createdAt: number;

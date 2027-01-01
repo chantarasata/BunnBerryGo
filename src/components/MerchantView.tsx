@@ -476,6 +476,17 @@ export function MerchantView({
                             </td>
                             <td className="py-3.5 px-4 align-top whitespace-nowrap">
                               <span className={`text-xs font-medium ${meta.textClass}`}>{meta.label}</span>
+                              {order.paymentSlipUrl && (
+                                <p className="text-[11px] text-[#068448] mt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenQr(order)}
+                                    className="hover:underline cursor-pointer"
+                                  >
+                                    แนบสลิปแล้ว · ดูสลิป
+                                  </button>
+                                </p>
+                              )}
                             </td>
                             <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-2">
@@ -485,7 +496,7 @@ export function MerchantView({
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#171918] border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] cursor-pointer"
                                 >
                                   <QrCode className="w-3.5 h-3.5" />
-                                  <span>QR</span>
+                                  <span>{order.paymentSlipUrl ? 'ดู QR / สลิป' : 'QR'}</span>
                                 </button>
                                 {meta.next && (
                                   <button

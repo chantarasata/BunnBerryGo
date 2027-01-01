@@ -216,6 +216,12 @@ export const api = {
       body: JSON.stringify({ status }),
     }),
 
+  submitPaymentSlip: (orderId: string, dataUrl: string) =>
+    request<Order>(`/api/orders/${encodeURIComponent(orderId)}/payment-slip`, {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl }),
+    }),
+
   markNotificationsRead: () =>
     request<{ ok: boolean }>('/api/notifications/read', {
       method: 'POST',

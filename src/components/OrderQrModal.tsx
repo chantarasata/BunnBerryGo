@@ -1,4 +1,5 @@
-import { CheckCircle2, Download, ExternalLink, MapPin, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
 import type { Order } from '../types';
 import {
   formatBaht,
@@ -12,14 +13,72 @@ import {
 interface OrderQrModalProps {
   order: Order | null;
   onClose: () => void;
-  onMarkPaid?: (orderId: string) => void;
+  onSubmitPaymentSlip?: (orderId: string, dataUrl: string) => Promise<void>;
 }
 
-export function OrderQrModal({ order, onClose, onMarkPaid }: OrderQrModalProps) {
+export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrModalProps) {
+  const [slipDataUrl, setSlipDataUrl] = useState<string | null>(null);
+  const [slipFileName, setSlipFileName] = useState<string>('');
+  const [slipError, setSlipError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSlipDataUrl(null);
+    setSlipFileName('');
+    setSlipError(null);
+    setSubmitting(false);
+  }, [order?.orderId]);
+
   if (!order) return null;
 
   const statusInfo = orderStatusMeta(order.status);
   const qrSrc = order.qrDataUrl || order.qrUrl;
+
+  function handleSelectSlip(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    setSlipError(null);
+
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setSlipError('รองรับเฉพาะไฟล์รูปสลิป PNG, JPG หรือ WEBP เท่านั้น');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setSlipError('ขนาดไฟล์รูปสลิปต้องไม่เกิน 5 MB');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSlipDataUrl(String(reader.result || ''));
+      setSlipFileName(file.name);
+    };
+    reader.onerror = () => {
+      setSlipError('ไม่สามารถอ่านไฟล์รูปได้ กรุณาเลือกใหม่อีกครั้ง');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleConfirmPayment() {
+    if (!order || !onSubmitPaymentSlip) return;
+    if (!slipDataUrl) {
+      setSlipError('กรุณาเลือกรูปสลิปโอนเงินก่อนกดแจ้งชำระเงิน');
+      return;
+    }
+    setSlipError(null);
+    setSubmitting(true);
+    try {
+      await onSubmitPaymentSlip(order.orderId, slipDataUrl);
+      setSlipDataUrl(null);
+      setSlipFileName('');
+    } catch (err) {
+      setSlipError(err instanceof Error ? err.message : 'บันทึกสลิปไม่สำเร็จ');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div
@@ -74,6 +133,111 @@ export function OrderQrModal({ order, onClose, onMarkPaid }: OrderQrModalProps) 
               สแกน QR ด้วยแอปธนาคารใดก็ได้ ยอดเงินจะกรอกให้อัตโนมัติ
             </p>
           </div>
+
+          {/* Payment Slip Upload (when pending payment) */}
+          {order.status === 'pending_payment' && onSubmitPaymentSlip && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-[#171918]">
+                  แนบสลิปโอนเงิน <span className="text-red-600">*</span>
+                </label>
+                {slipFileName && (
+                  <span className="text-[11px] text-[#5c635f] truncate max-w-[180px]">
+                    {slipFileName}
+                  </span>
+                )}
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleSelectSlip}
+                className="hidden"
+              />
+
+              {slipDataUrl ? (
+                <div className="relative rounded-md border border-[#c6e4d3] bg-[#f6fbf8] p-2.5 space-y-2">
+                  <img
+                    src={slipDataUrl}
+                    alt="ตัวอย่างสลิปโอนเงิน"
+                    className="w-full max-h-60 object-contain rounded bg-white border border-[#e4e6e1]"
+                  />
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-[#068448] font-medium hover:underline cursor-pointer"
+                    >
+                      เปลี่ยนรูปสลิป
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSlipDataUrl(null);
+                        setSlipFileName('');
+                      }}
+                      className="inline-flex items-center gap-1 text-[#5c635f] hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบ</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-5 px-4 border border-dashed border-[#068448]/60 bg-[#f6fbf8] rounded-md flex flex-col items-center justify-center gap-1.5 text-center hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                >
+                  <ImagePlus className="w-5 h-5 text-[#068448]" />
+                  <span className="text-xs font-medium text-[#068448]">
+                    เลือกรูปสลิปโอนเงินจากเครื่อง
+                  </span>
+                  <span className="text-[11px] text-[#5c635f]">
+                    รองรับ PNG, JPG, WEBP (ไม่เกิน 5 MB)
+                  </span>
+                </button>
+              )}
+
+              {slipError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                  {slipError}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Saved Payment Slip Preview (after payment submitted) */}
+          {order.paymentSlipUrl && (
+            <div className="space-y-2 rounded-md border border-[#c6e4d3] bg-[#f6fbf8] p-3.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#068448]">
+                  <ReceiptText className="w-3.5 h-3.5" />
+                  <span>สลิปโอนเงินที่แนบไว้</span>
+                </span>
+                <a
+                  href={order.paymentSlipUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#068448] font-medium hover:underline"
+                >
+                  <span>เปิดขนาดเต็ม</span>
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              </div>
+              <img
+                src={order.paymentSlipUrl}
+                alt={`สลิปโอนเงินออเดอร์ ${order.orderId}`}
+                className="w-full max-h-60 object-contain rounded bg-white border border-[#e4e6e1]"
+              />
+              {order.paidAt && (
+                <p className="text-[11px] text-[#5c635f]">
+                  แจ้งชำระเงินเมื่อ {formatThaiDateTime(order.paidAt)}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Itemized Summary */}
           <div>
@@ -137,14 +301,15 @@ export function OrderQrModal({ order, onClose, onMarkPaid }: OrderQrModalProps) 
             <Download className="w-4 h-4" />
             <span>บันทึก QR PNG</span>
           </a>
-          {order.status === 'pending_payment' && onMarkPaid && (
+          {order.status === 'pending_payment' && onSubmitPaymentSlip && (
             <button
               type="button"
-              onClick={() => onMarkPaid(order.orderId)}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
+              disabled={submitting}
+              onClick={() => void handleConfirmPayment()}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>แจ้งชำระเงินแล้ว</span>
+              <span>{submitting ? 'กำลังบันทึกสลิป...' : 'แจ้งชำระเงินแล้ว'}</span>
             </button>
           )}
         </div>
