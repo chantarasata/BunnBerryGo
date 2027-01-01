@@ -368,12 +368,42 @@ export function orderSummaryFlex(
       type: 'bubble' as const,
       ...(heroUrl
         ? {
+            header: {
+              type: 'box' as const,
+              layout: 'vertical' as const,
+              backgroundColor: '#113d76',
+              paddingAll: '12px',
+              spacing: 'xs' as const,
+              contents: [
+                {
+                  type: 'text' as const,
+                  text: 'THAI QR PAYMENT',
+                  color: '#FFFFFF',
+                  weight: 'bold' as const,
+                  size: 'md' as const,
+                  align: 'center' as const,
+                },
+                {
+                  type: 'text' as const,
+                  text: 'สแกน เพื่อ จ่าย',
+                  color: '#FFFFFF',
+                  weight: 'bold' as const,
+                  size: 'sm' as const,
+                  align: 'center' as const,
+                },
+              ],
+            },
             hero: {
               type: 'image' as const,
               url: heroUrl,
               size: 'full' as const,
               aspectRatio: '1:1' as const,
               aspectMode: 'cover' as const,
+            },
+            styles: {
+              header: {
+                backgroundColor: '#113d76',
+              },
             },
           }
         : {}),

@@ -19,6 +19,7 @@ import { DEFAULT_SHOP_LAT, DEFAULT_SHOP_LNG, deliveryTypeLabel } from '../lib/sh
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
 import { downloadQrPng } from '../lib/download';
+import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
 
 export type MerchantTab = 'orders' | 'menu' | 'shop';
 
@@ -978,11 +979,16 @@ export function MerchantView({
               </div>
               {currentShop.promptpayQrUrl && (
                 <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-lg bg-[#f8f8f6] border border-[#e4e6e1]">
-                  <img
-                    src={`${currentShop.promptpayQrUrl}?pp=${encodeURIComponent(currentShop.promptpayId)}`}
-                    alt={`PromptPay QR ${currentShop.name}`}
-                    className="w-32 h-32 object-contain bg-white rounded border border-[#e4e6e1] p-1.5 shrink-0"
-                  />
+                  <div className="w-36 rounded-lg overflow-hidden border border-[#113d76]/25 bg-white shadow-sm shrink-0">
+                    <ThaiQrPaymentHeader compact />
+                    <div className="p-2 flex justify-center">
+                      <img
+                        src={`${currentShop.promptpayQrUrl}?pp=${encodeURIComponent(currentShop.promptpayId)}`}
+                        alt={`PromptPay QR ${currentShop.name}`}
+                        className="w-28 h-28 object-contain"
+                      />
+                    </div>
+                  </div>
                   <div className="space-y-2 text-center sm:text-left">
                     <div>
                       <p className="text-xs font-semibold text-[#171918]">

@@ -4,6 +4,7 @@ import type { Cart, MenuItem, MenuType, Shop } from '../types';
 import { formatBaht, formatPromptPay, getTodayWeekdayBangkok, menuTypeLabel } from '../lib/format';
 import { FoodImage } from './FoodImage';
 import { downloadQrPng } from '../lib/download';
+import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
 
 const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
 
@@ -353,15 +354,20 @@ export function StorefrontView({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="bg-[#f8f8f6] border border-[#e4e6e1] rounded-lg p-4 flex flex-col items-center gap-2">
-              <img
-                src={`${qrShop.promptpayQrUrl}?pp=${encodeURIComponent(qrShop.promptpayId)}`}
-                alt={`PromptPay QR ${qrShop.name}`}
-                className="w-56 h-56 object-contain bg-white rounded border border-[#e4e6e1] p-2"
-              />
-              <p className="font-mono text-xs text-[#5c635f]">
-                PromptPay: {formatPromptPay(qrShop.promptpayId)}
-              </p>
+            <div className="bg-[#f8f8f6] border border-[#e4e6e1] rounded-lg p-4 flex flex-col items-center">
+              <div className="w-full max-w-[260px] rounded-lg overflow-hidden border border-[#113d76]/25 bg-white shadow-sm">
+                <ThaiQrPaymentHeader />
+                <div className="p-3 flex flex-col items-center gap-2">
+                  <img
+                    src={`${qrShop.promptpayQrUrl}?pp=${encodeURIComponent(qrShop.promptpayId)}`}
+                    alt={`PromptPay QR ${qrShop.name}`}
+                    className="w-52 h-52 object-contain bg-white"
+                  />
+                  <p className="font-mono text-xs text-[#5c635f]">
+                    PromptPay: {formatPromptPay(qrShop.promptpayId)}
+                  </p>
+                </div>
+              </div>
             </div>
             <div className="flex items-center justify-center gap-2">
               <button

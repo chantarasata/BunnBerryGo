@@ -10,6 +10,7 @@ import {
   orderStatusMeta,
 } from '../lib/format';
 import { deliveryTypeLabel } from '../lib/shipping';
+import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
 
 interface OrderQrModalProps {
   order: Order | null;
@@ -336,23 +337,23 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
 
           {/* 6. PromptPay QR frame (Bottom) */}
           <div className="flex flex-col items-center text-center bg-[#f8f8f6] border border-[#e4e6e1] rounded-md p-4 sm:p-5">
-            <p className="text-xs font-semibold tracking-wide text-[#1d3f72] mb-2">
-              THAI QR PAYMENT · PROMPTPAY
-            </p>
-            <div className="bg-white p-2.5 sm:p-3 rounded border border-[#e4e6e1]">
-              <img
-                src={qrSrc}
-                alt={`PromptPay QR ยอด ${order.total} บาท`}
-                className="w-44 h-44 sm:w-52 sm:h-52 object-contain"
-              />
+            <div className="w-full max-w-[260px] rounded-lg overflow-hidden border border-[#113d76]/25 bg-white shadow-sm">
+              <ThaiQrPaymentHeader />
+              <div className="p-3 sm:p-4 flex flex-col items-center">
+                <img
+                  src={qrSrc}
+                  alt={`PromptPay QR ยอด ${order.total} บาท`}
+                  className="w-44 h-44 sm:w-52 sm:h-52 object-contain"
+                />
+                <p className="text-xl sm:text-2xl font-mono font-semibold text-[#171918] tabular-nums mt-2">
+                  {formatBaht(order.total)}
+                </p>
+                <p className="text-xs text-[#5c635f] mt-1 font-mono">
+                  PromptPay: {formatPromptPay(order.promptpayId)}
+                </p>
+              </div>
             </div>
-            <p className="text-xl sm:text-2xl font-mono font-semibold text-[#171918] tabular-nums mt-3">
-              {formatBaht(order.total)}
-            </p>
-            <p className="text-xs text-[#5c635f] mt-1 font-mono">
-              PromptPay: {formatPromptPay(order.promptpayId)}
-            </p>
-            <p className="text-xs text-[#5c635f] mt-2 max-w-[260px]">
+            <p className="text-xs text-[#5c635f] mt-3 max-w-[260px]">
               สแกน QR ด้วยแอปธนาคารใดก็ได้ ยอดเงินจะกรอกให้อัตโนมัติ
             </p>
           </div>
