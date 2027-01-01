@@ -22,6 +22,7 @@ import {
   openStreetMapUrl,
   orderStatusMeta,
 } from '../lib/format';
+import { deliveryTypeLabel } from '../lib/shipping';
 import { MapLocationPicker } from './MapLocationPicker';
 
 interface OrdersViewProps {
@@ -541,6 +542,29 @@ export function OrdersView({
                       </li>
                     ))}
                   </ul>
+
+                  {typeof order.shippingFee === 'number' && (
+                    <div className="text-xs space-y-0.5 text-[#5c635f]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>ค่าอาหาร</span>
+                        <span className="font-mono tabular-nums">
+                          {formatBaht(order.subtotal ?? Math.max(0, order.total - order.shippingFee))}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>
+                          ค่าขนส่ง ({deliveryTypeLabel(order.deliveryType)}
+                          {order.deliveryType === 'preorder' && order.deliverySlot
+                            ? ` · ${order.deliverySlot}`
+                            : order.deliveryType === 'instant' && typeof order.distanceKm === 'number'
+                            ? ` · ${order.distanceKm.toFixed(1)} กม.`
+                            : ''}
+                          )
+                        </span>
+                        <span className="font-mono tabular-nums">{formatBaht(order.shippingFee)}</span>
+                      </div>
+                    </div>
+                  )}
 
                   {order.delivery && (
                     <div className="rounded bg-[#f8f8f6] border border-[#e4e6e1] px-3 py-2 text-xs space-y-0.5">

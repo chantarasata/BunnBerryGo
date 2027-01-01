@@ -43,6 +43,9 @@ function buildSeedData(): DatabaseSchema {
       description: 'อาหารตามสั่งและแกงไทยสูตรบ้านสวน ปรุงสดใหม่ทุกกล่อง',
       ownerUserId: DEFAULT_USER_ID,
       promptpayId: '0812345678',
+      addressText: 'ซอยอารีย์ 2 ถนนพหลโยธิน เขตพญาไท กรุงเทพฯ',
+      lat: 13.7795,
+      lng: 100.5449,
       coverUrl: '/src/assets/images/menu_kaprao_moo_1798698765728.jpg',
       createdAt: now - 86400000 * 3,
     },
@@ -52,6 +55,9 @@ function buildSeedData(): DatabaseSchema {
       description: 'ผัดไทยเส้นเหนียวนุ่มกุ้งสดย่าง พร้อมชาไทยสูตรเข้มข้น',
       ownerUserId: 'merchant-02',
       promptpayId: '0898765432',
+      addressText: 'ถนนพหลโยธิน ใกล้ BTS สนามเป้า เขตพญาไท กรุงเทพฯ',
+      lat: 13.7685,
+      lng: 100.5385,
       coverUrl: '/src/assets/images/menu_pad_thai_1798698765773.jpg',
       createdAt: now - 86400000 * 2,
     },
@@ -187,7 +193,12 @@ function buildSeedData(): DatabaseSchema {
           qty: 1,
         },
       ],
-      total: 219,
+      subtotal: 219,
+      deliveryType: 'preorder',
+      deliverySlot: '11:00 - 12:00 น.',
+      distanceKm: null,
+      shippingFee: 10,
+      total: 229,
       promptpayId: shops[shop1Id].promptpayId,
       qrUrl: `/api/qr/${sampleOrderId}.png`,
       note: 'เผ็ดน้อย 1 กล่อง ไม่ใส่ผักชี',
@@ -202,8 +213,8 @@ function buildSeedData(): DatabaseSchema {
       shopId: shop1Id,
       ownerUserId: DEFAULT_USER_ID,
       orderId: sampleOrderId,
-      message: `มีออเดอร์ใหม่ #${sampleOrderId} ร้าน ${shops[shop1Id].name} รวม 219 บาท\nผู้รับ: คุณสมชาย ใจดี · โทร 0812345678`,
-      total: 219,
+      message: `มีออเดอร์ใหม่ #${sampleOrderId} ร้าน ${shops[shop1Id].name}\nรูปแบบ: พรีออเดอร์ (11:00 - 12:00 น.)\nค่าอาหาร 219 บ. + ค่าขนส่ง 10 บ. = 229 บาท\nผู้รับ: คุณสมชาย ใจดี · โทร 0812345678`,
+      total: 229,
       read: false,
       createdAt: now - 1000 * 60 * 35,
     },
@@ -270,6 +281,21 @@ function loadDatabase(): DatabaseSchema {
         }
       }
 
+      // Backfill default shop coordinates for distance calculation on legacy records
+      for (const shop of Object.values(loaded.shops)) {
+        if (typeof shop.lat !== 'number' || typeof shop.lng !== 'number') {
+          if (shop.shopId === 'shop02') {
+            shop.lat = 13.7685;
+            shop.lng = 100.5385;
+            shop.addressText = shop.addressText || 'ถนนพหลโยธิน ใกล้ BTS สนามเป้า เขตพญาไท กรุงเทพฯ';
+          } else {
+            shop.lat = 13.7795;
+            shop.lng = 100.5449;
+            shop.addressText = shop.addressText || 'ซอยอารีย์ 2 ถนนพหลโยธิน เขตพญาไท กรุงเทพฯ';
+          }
+        }
+      }
+
       if (!loaded.customers[DEFAULT_USER_ID]) {
         const sampleAddressId = 'addr-seed-1';
         const now = Date.now();
@@ -325,7 +351,8 @@ export function createShop(
   name: string,
   promptpayId: string,
   description?: string,
-  coverUrl?: string | null
+  coverUrl?: string | null,
+  location?: { addressText?: string; lat?: number; lng?: number }
 ): Shop {
   const shopId = nanoid(6);
   const shop: Shop = {
@@ -334,6 +361,9 @@ export function createShop(
     description: description?.trim() || '',
     ownerUserId,
     promptpayId,
+    addressText: location?.addressText?.trim() || '',
+    lat: typeof location?.lat === 'number' && Number.isFinite(location.lat) ? location.lat : 13.7795,
+    lng: typeof location?.lng === 'number' && Number.isFinite(location.lng) ? location.lng : 100.5449,
     coverUrl: coverUrl || null,
     createdAt: Date.now(),
   };
@@ -344,7 +374,9 @@ export function createShop(
 
 export function updateShop(
   shopId: string,
-  patch: Partial<Pick<Shop, 'name' | 'description' | 'promptpayId' | 'coverUrl'>>
+  patch: Partial<
+    Pick<Shop, 'name' | 'description' | 'promptpayId' | 'addressText' | 'lat' | 'lng' | 'coverUrl'>
+  >
 ): Shop | null {
   const existing = db.shops[shopId];
   if (!existing) return null;
@@ -353,6 +385,9 @@ export function updateShop(
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
     ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
     ...(patch.promptpayId !== undefined ? { promptpayId: patch.promptpayId } : {}),
+    ...(patch.addressText !== undefined ? { addressText: patch.addressText.trim() } : {}),
+    ...(typeof patch.lat === 'number' && Number.isFinite(patch.lat) ? { lat: patch.lat } : {}),
+    ...(typeof patch.lng === 'number' && Number.isFinite(patch.lng) ? { lng: patch.lng } : {}),
     ...(patch.coverUrl !== undefined ? { coverUrl: patch.coverUrl } : {}),
   };
   save();

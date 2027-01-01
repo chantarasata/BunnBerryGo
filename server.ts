@@ -62,6 +62,11 @@ import {
   quickActionFlex,
   shopListFlex,
 } from './server/flexMessages.ts';
+import {
+  computeShipping,
+  isValidPreorderSlot,
+  type DeliveryType,
+} from './src/lib/shipping.ts';
 import type {
   LineQuickReplyItem,
   LineSimMessage,
@@ -259,7 +264,9 @@ async function performCheckout(
   note?: string,
   delivery?: OrderDeliverySnapshot,
   saveAsAddress = false,
-  setAsDefault = false
+  setAsDefault = false,
+  deliveryType: DeliveryType = 'preorder',
+  deliverySlot?: string | null
 ): Promise<Order> {
   const cart = getCart(userId);
   if (!cart || cart.items.length === 0) {
@@ -332,7 +339,25 @@ async function performCheckout(
     }
   }
 
-  const total = cart.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const normalizedType: DeliveryType = deliveryType === 'instant' ? 'instant' : 'preorder';
+  if (normalizedType === 'preorder' && !isValidPreorderSlot(deliverySlot)) {
+    throw new Error('กรุณาเลือกช่วงเวลาจัดส่งสำหรับพรีออเดอร์');
+  }
+  if (normalizedType === 'instant' && !normalizedDelivery) {
+    throw new Error('กรุณาปักหมุดที่อยู่จัดส่งเพื่อคำนวณค่าขนส่งแบบส่งทันที');
+  }
+
+  const shipping = computeShipping({
+    deliveryType: normalizedType,
+    deliverySlot: normalizedType === 'preorder' ? deliverySlot : null,
+    shopLat: shop.lat,
+    shopLng: shop.lng,
+    customerLat: normalizedDelivery?.lat,
+    customerLng: normalizedDelivery?.lng,
+  });
+
+  const subtotal = cart.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const total = subtotal + shipping.shippingFee;
   const orderId = nanoid(8).toUpperCase();
   const qr = await generatePromptPayQR(orderId, shop.promptpayId, total);
 
@@ -343,6 +368,11 @@ async function performCheckout(
     customerUserId: cleanUserId,
     ...(normalizedDelivery ? { delivery: normalizedDelivery } : {}),
     items: cart.items.map((i) => ({ ...i })),
+    subtotal,
+    deliveryType: shipping.deliveryType,
+    deliverySlot: shipping.deliverySlot,
+    distanceKm: shipping.distanceKm,
+    shippingFee: shipping.shippingFee,
     total,
     promptpayId: shop.promptpayId,
     qrUrl: qr.qrUrl,
@@ -357,10 +387,14 @@ async function performCheckout(
   const itemSummary = order.items
     .map((i) => `- ${i.name} x${i.qty} = ${i.price * i.qty} บาท`)
     .join('\n');
+  const shippingSummary =
+    shipping.deliveryType === 'preorder'
+      ? `รูปแบบ: พรีออเดอร์ (${shipping.deliverySlot})\nค่าขนส่ง: ${shipping.shippingFee} บาท`
+      : `รูปแบบ: ส่งทันที (${shipping.distanceKm?.toFixed(1)} กม.)\nค่าขนส่ง: ${shipping.shippingFee} บาท`;
   const deliveryLines = normalizedDelivery
     ? `\nผู้รับ: ${normalizedDelivery.customerName}\nโทร: ${normalizedDelivery.phone}\nส่งที่: ${normalizedDelivery.addressLabel ? `[${normalizedDelivery.addressLabel}] ` : ''}${normalizedDelivery.addressText}${normalizedDelivery.landmark ? ` (${normalizedDelivery.landmark})` : ''}\nแผนที่: https://www.openstreetmap.org/?mlat=${normalizedDelivery.lat}&mlon=${normalizedDelivery.lng}#map=16/${normalizedDelivery.lat}/${normalizedDelivery.lng}`
     : '';
-  const notifyText = `มีออเดอร์ใหม่ #${order.orderId}\nร้าน: ${shop.name}\n${itemSummary}\nรวม: ${order.total} บาท${deliveryLines}`;
+  const notifyText = `มีออเดอร์ใหม่ #${order.orderId}\nร้าน: ${shop.name}\n${itemSummary}\nค่าอาหาร: ${subtotal} บาท\n${shippingSummary}\nรวมชำระ: ${order.total} บาท${deliveryLines}`;
 
   pushNotification({
     shopId: shop.shopId,
@@ -1074,11 +1108,23 @@ async function startServer() {
   });
 
   app.post('/api/shops', (req, res) => {
-    const { ownerUserId = DEFAULT_USER_ID, name, promptpayId, description, coverUrl } = req.body as {
+    const {
+      ownerUserId = DEFAULT_USER_ID,
+      name,
+      promptpayId,
+      description,
+      addressText,
+      lat,
+      lng,
+      coverUrl,
+    } = req.body as {
       ownerUserId?: string;
       name?: string;
       promptpayId?: string;
       description?: string;
+      addressText?: string;
+      lat?: number;
+      lng?: number;
       coverUrl?: string | null;
     };
     const cleanOwnerUserId = sanitizeLineUserId(ownerUserId) || DEFAULT_USER_ID;
@@ -1092,16 +1138,25 @@ async function startServer() {
       return;
     }
     ensureCustomer(cleanOwnerUserId);
-    const shop = createShop(cleanOwnerUserId, name, cleanPP, description, coverUrl);
+    const parsedLat = lat !== undefined ? Number(lat) : undefined;
+    const parsedLng = lng !== undefined ? Number(lng) : undefined;
+    const shop = createShop(cleanOwnerUserId, name, cleanPP, description, coverUrl, {
+      addressText,
+      lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
+      lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
+    });
     res.status(201).json(shop);
   });
 
   app.put('/api/shops/:shopId', (req, res) => {
-    const { userId, name, description, promptpayId, coverUrl } = req.body as {
+    const { userId, name, description, promptpayId, addressText, lat, lng, coverUrl } = req.body as {
       userId?: string;
       name?: string;
       description?: string;
       promptpayId?: string;
+      addressText?: string;
+      lat?: number;
+      lng?: number;
       coverUrl?: string | null;
     };
     const existing = getShopById(req.params.shopId);
@@ -1124,7 +1179,17 @@ async function startServer() {
         return;
       }
     }
-    const updated = updateShop(req.params.shopId, { name, description, promptpayId: cleanPP, coverUrl });
+    const parsedLat = lat !== undefined ? Number(lat) : undefined;
+    const parsedLng = lng !== undefined ? Number(lng) : undefined;
+    const updated = updateShop(req.params.shopId, {
+      name,
+      description,
+      promptpayId: cleanPP,
+      addressText,
+      lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
+      lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
+      coverUrl,
+    });
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบร้านค้า' });
       return;
@@ -1303,12 +1368,16 @@ async function startServer() {
         userId = DEFAULT_USER_ID,
         note,
         delivery,
+        deliveryType = 'preorder',
+        deliverySlot = null,
         saveAsAddress,
         setAsDefault,
       } = req.body as {
         userId?: string;
         note?: string;
         delivery?: OrderDeliverySnapshot;
+        deliveryType?: DeliveryType;
+        deliverySlot?: string | null;
         saveAsAddress?: boolean;
         setAsDefault?: boolean;
       };
@@ -1317,7 +1386,9 @@ async function startServer() {
         note,
         delivery,
         Boolean(saveAsAddress),
-        Boolean(setAsDefault)
+        Boolean(setAsDefault),
+        deliveryType,
+        deliverySlot
       );
       res.status(201).json(order);
     } catch (err) {

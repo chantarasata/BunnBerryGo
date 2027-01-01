@@ -2,6 +2,7 @@ import type {
   BootstrapPayload,
   Cart,
   CustomerProfile,
+  DeliveryType,
   LineSimMessage,
   MenuItem,
   MenuType,
@@ -125,7 +126,15 @@ export const api = {
     );
   },
 
-  createShop: (payload: { name: string; promptpayId: string; description?: string; coverUrl?: string | null }) =>
+  createShop: (payload: {
+    name: string;
+    promptpayId: string;
+    description?: string;
+    addressText?: string;
+    lat?: number;
+    lng?: number;
+    coverUrl?: string | null;
+  }) =>
     request<Shop>('/api/shops', {
       method: 'POST',
       body: JSON.stringify({ ...payload, ownerUserId: getActiveUserId() }),
@@ -133,7 +142,9 @@ export const api = {
 
   updateShop: (
     shopId: string,
-    payload: Partial<Pick<Shop, 'name' | 'promptpayId' | 'description' | 'coverUrl'>>
+    payload: Partial<
+      Pick<Shop, 'name' | 'promptpayId' | 'description' | 'addressText' | 'lat' | 'lng' | 'coverUrl'>
+    >
   ) =>
     request<Shop>(`/api/shops/${shopId}`, {
       method: 'PUT',
@@ -200,6 +211,8 @@ export const api = {
   checkout: (payload: {
     note?: string;
     delivery?: Omit<OrderDeliverySnapshot, 'userId'>;
+    deliveryType: DeliveryType;
+    deliverySlot?: string | null;
     saveAsAddress?: boolean;
     setAsDefault?: boolean;
   }) => {
@@ -210,6 +223,8 @@ export const api = {
         userId,
         note: payload.note,
         delivery: payload.delivery ? { ...payload.delivery, userId } : undefined,
+        deliveryType: payload.deliveryType,
+        deliverySlot: payload.deliverySlot ?? null,
         saveAsAddress: payload.saveAsAddress,
         setAsDefault: payload.setAsDefault,
       }),

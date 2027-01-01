@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, MapPin, Minus, Phone, Plus, ShoppingBag, Trash2, UserCheck, X } from 'lucide-react';
-import type { Cart, CustomerProfile, OrderDeliverySnapshot, Shop } from '../types';
+import { Clock, ExternalLink, MapPin, Minus, Phone, Plus, ShoppingBag, Trash2, UserCheck, X, Zap } from 'lucide-react';
+import type { Cart, CustomerProfile, DeliveryType, OrderDeliverySnapshot, Shop } from '../types';
 import { formatBaht, formatPhone, formatPromptPay, openStreetMapUrl } from '../lib/format';
+import {
+  INSTANT_BASE_FEE,
+  INSTANT_BASE_KM,
+  INSTANT_EXTRA_FEE_PER_KM,
+  PREORDER_SHIPPING_FEE,
+  PREORDER_SLOTS,
+  computeShipping,
+} from '../lib/shipping';
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
 
@@ -17,6 +25,8 @@ interface CartDrawerProps {
   onCheckout: (payload: {
     note: string;
     delivery: Omit<OrderDeliverySnapshot, 'userId'>;
+    deliveryType: DeliveryType;
+    deliverySlot: string | null;
     saveAsAddress: boolean;
     setAsDefault: boolean;
   }) => Promise<void>;
@@ -39,6 +49,8 @@ export function CartDrawer({
 }: CartDrawerProps) {
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [deliveryType, setDeliveryType] = useState<DeliveryType>('preorder');
+  const [deliverySlot, setDeliverySlot] = useState<string>(PREORDER_SLOTS[0]);
 
   // Address mode: 'saved' uses selected saved address, 'new' shows inline map form
   const [addressMode, setAddressMode] = useState<'saved' | 'new'>('saved');
@@ -95,11 +107,27 @@ export function CartDrawer({
   if (!open) return null;
 
   const items = cart?.items || [];
-  const total = items.reduce((sum, i) => sum + i.price * i.qty, 0);
+  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
   const itemCount = items.reduce((sum, i) => sum + i.qty, 0);
 
   const selectedAddress =
     customer?.addresses.find((a) => a.addressId === selectedAddressId) || defaultAddress;
+
+  const activeCustomerLat =
+    addressMode === 'saved' && selectedAddress ? selectedAddress.lat : newLat;
+  const activeCustomerLng =
+    addressMode === 'saved' && selectedAddress ? selectedAddress.lng : newLng;
+
+  const shippingPreview = computeShipping({
+    deliveryType,
+    deliverySlot: deliveryType === 'preorder' ? deliverySlot : null,
+    shopLat: shop?.lat,
+    shopLng: shop?.lng,
+    customerLat: activeCustomerLat,
+    customerLng: activeCustomerLng,
+  });
+
+  const grandTotal = subtotal + shippingPreview.shippingFee;
 
   async function handleCheckout() {
     setError(null);
@@ -157,6 +185,8 @@ export function CartDrawer({
       await onCheckout({
         note,
         delivery,
+        deliveryType,
+        deliverySlot: deliveryType === 'preorder' ? deliverySlot : null,
         saveAsAddress: shouldSaveAddress,
         setAsDefault: shouldSetDefault,
       });
@@ -273,6 +303,104 @@ export function CartDrawer({
                   </li>
                 ))}
               </ul>
+
+              {/* Delivery Mode & Shipping Fee Selector */}
+              <section className="pt-4 border-t border-[#e4e6e1] space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#171918]">รูปแบบการจัดส่ง &amp; ค่าขนส่ง</h3>
+                  <p className="text-[11px] text-[#5c635f]">
+                    เลือกระหว่างพรีออเดอร์ (ส่งตามรอบเวลา) หรือส่งทันที (คิดตามระยะทางจากร้าน)
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryType('preorder')}
+                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer space-y-1 ${
+                      deliveryType === 'preorder'
+                        ? 'border-[#068448] bg-[#f3faf6]'
+                        : 'border-[#e4e6e1] bg-white hover:border-[#b9c0bc]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#171918]">
+                      <Clock className={`w-3.5 h-3.5 ${deliveryType === 'preorder' ? 'text-[#068448]' : 'text-[#5c635f]'}`} />
+                      <span>พรีออเดอร์</span>
+                    </div>
+                    <p className="font-mono text-sm font-semibold text-[#068448] tabular-nums">
+                      {formatBaht(PREORDER_SHIPPING_FEE)}
+                    </p>
+                    <p className="text-[11px] text-[#5c635f] leading-snug">
+                      คงที่ต่อออเดอร์ · เลือกรอบเวลาได้
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryType('instant')}
+                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer space-y-1 ${
+                      deliveryType === 'instant'
+                        ? 'border-[#068448] bg-[#f3faf6]'
+                        : 'border-[#e4e6e1] bg-white hover:border-[#b9c0bc]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#171918]">
+                      <Zap className={`w-3.5 h-3.5 ${deliveryType === 'instant' ? 'text-[#068448]' : 'text-[#5c635f]'}`} />
+                      <span>ส่งทันที</span>
+                    </div>
+                    <p className="font-mono text-sm font-semibold text-[#068448] tabular-nums">
+                      {deliveryType === 'instant'
+                        ? formatBaht(shippingPreview.shippingFee)
+                        : `เริ่มต้น ${formatBaht(INSTANT_BASE_FEE)}`}
+                    </p>
+                    <p className="text-[11px] text-[#5c635f] leading-snug">
+                      {INSTANT_BASE_KM} กม.แรก {INSTANT_BASE_FEE} บ. · ถัดไป {INSTANT_EXTRA_FEE_PER_KM} บ./กม.
+                    </p>
+                  </button>
+                </div>
+
+                {deliveryType === 'preorder' ? (
+                  <div className="rounded-md border border-[#e4e6e1] bg-[#f8f8f6] p-3 space-y-2">
+                    <p className="text-xs font-medium text-[#171918]">เลือกรอบเวลาจัดส่ง (พรีออเดอร์)</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {PREORDER_SLOTS.map((slot) => {
+                        const selected = deliverySlot === slot;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => setDeliverySlot(slot)}
+                            className={`py-2 px-2.5 rounded border text-xs font-medium font-mono tabular-nums transition-colors cursor-pointer ${
+                              selected
+                                ? 'border-[#068448] bg-[#eaf5ef] text-[#068448]'
+                                : 'border-[#e4e6e1] bg-white text-[#171918] hover:border-[#b9c0bc]'
+                            }`}
+                          >
+                            {slot}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-[#c6e4d3] bg-[#f6fbf8] p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#171918] font-medium">ระยะทางโดยประมาณจากร้าน</span>
+                      <span className="font-mono font-semibold text-[#171918] tabular-nums">
+                        {shippingPreview.distanceKm?.toFixed(1)} กม.
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5c635f]">
+                      {shippingPreview.extraKm > 0
+                        ? `คิดค่าส่ง ${INSTANT_BASE_KM} กม.แรก ${INSTANT_BASE_FEE} บาท + ส่วนเกิน ${shippingPreview.extraKm} กม. (${shippingPreview.extraKm * INSTANT_EXTRA_FEE_PER_KM} บาท) = ${shippingPreview.shippingFee} บาท`
+                        : `ไม่เกิน ${INSTANT_BASE_KM} กม.แรก คิดค่าขนส่งเหมาจ่าย ${INSTANT_BASE_FEE} บาท`}
+                    </p>
+                    <p className="text-[11px] text-[#5c635f]">
+                      ปรับหมุดที่อยู่จัดส่งด้านล่างเพื่อคำนวณระยะทางใหม่ได้ทันที
+                    </p>
+                  </div>
+                )}
+              </section>
 
               {/* Delivery Info (linked silently to LINE UID) */}
               <section className="pt-4 border-t border-[#e4e6e1] space-y-3.5">
@@ -567,14 +695,28 @@ export function CartDrawer({
         {/* Footer */}
         {items.length > 0 && (
           <div className="border-t border-[#e4e6e1] px-6 py-4 bg-[#f8f8f6] space-y-3.5">
-            <div className="space-y-1 text-sm">
+            <div className="space-y-1.5 text-sm">
               <div className="flex items-center justify-between text-[#5c635f]">
-                <span>จำนวนทั้งหมด</span>
-                <span className="tabular-nums">{itemCount} ที่</span>
+                <span>ค่าอาหาร ({itemCount} ที่)</span>
+                <span className="font-mono tabular-nums">{formatBaht(subtotal)}</span>
               </div>
-              <div className="flex items-center justify-between text-base font-semibold text-[#171918] pt-0.5">
+              <div className="flex items-center justify-between text-[#5c635f]">
+                <span className="truncate pr-2">
+                  ค่าขนส่ง (
+                  {deliveryType === 'preorder'
+                    ? `พรีออเดอร์ ${deliverySlot}`
+                    : `ส่งทันที · ${shippingPreview.distanceKm?.toFixed(1)} กม.`}
+                  )
+                </span>
+                <span className="font-mono tabular-nums shrink-0">
+                  {formatBaht(shippingPreview.shippingFee)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-base font-semibold text-[#171918] pt-1.5 border-t border-[#e4e6e1]">
                 <span>ยอดรวมชำระ (PromptPay)</span>
-                <span className="font-mono tabular-nums text-lg">{formatBaht(total)}</span>
+                <span className="font-mono tabular-nums text-lg text-[#068448]">
+                  {formatBaht(grandTotal)}
+                </span>
               </div>
             </div>
             <div className="flex flex-col gap-1.5">

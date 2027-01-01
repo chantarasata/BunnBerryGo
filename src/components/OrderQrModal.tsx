@@ -9,6 +9,7 @@ import {
   openStreetMapUrl,
   orderStatusMeta,
 } from '../lib/format';
+import { deliveryTypeLabel } from '../lib/shipping';
 
 interface OrderQrModalProps {
   order: Order | null;
@@ -257,6 +258,32 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
                 </li>
               ))}
             </ul>
+            {typeof order.shippingFee === 'number' && (
+              <div className="py-2.5 space-y-1 text-xs border-b border-[#e4e6e1]">
+                <div className="flex items-center justify-between text-[#5c635f]">
+                  <span>ค่าอาหาร</span>
+                  <span className="font-mono tabular-nums">
+                    {formatBaht(order.subtotal ?? Math.max(0, order.total - order.shippingFee))}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[#5c635f]">
+                  <span>
+                    ค่าขนส่ง ({deliveryTypeLabel(order.deliveryType)}
+                    {order.deliveryType === 'preorder' && order.deliverySlot
+                      ? ` · ${order.deliverySlot}`
+                      : order.deliveryType === 'instant' && typeof order.distanceKm === 'number'
+                      ? ` · ${order.distanceKm.toFixed(1)} กม.`
+                      : ''}
+                    )
+                  </span>
+                  <span className="font-mono tabular-nums">{formatBaht(order.shippingFee)}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm font-semibold text-[#171918] pt-1">
+                  <span>ยอดรวมสุทธิ</span>
+                  <span className="font-mono tabular-nums text-[#068448]">{formatBaht(order.total)}</span>
+                </div>
+              </div>
+            )}
             {order.note && (
               <p className="text-xs text-[#5c635f] mt-2">
                 หมายเหตุ: <span className="text-[#171918]">{order.note}</span>

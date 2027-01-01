@@ -12,7 +12,9 @@ import {
   openStreetMapUrl,
   orderStatusMeta,
 } from '../lib/format';
+import { DEFAULT_SHOP_LAT, DEFAULT_SHOP_LNG, deliveryTypeLabel } from '../lib/shipping';
 import { FoodImage } from './FoodImage';
+import { MapLocationPicker } from './MapLocationPicker';
 
 export type MerchantTab = 'orders' | 'menu' | 'shop';
 
@@ -51,6 +53,9 @@ export function MerchantView({
   const [newShopName, setNewShopName] = useState('');
   const [newShopPromptPay, setNewShopPromptPay] = useState('');
   const [newShopDesc, setNewShopDesc] = useState('');
+  const [newShopAddress, setNewShopAddress] = useState('');
+  const [newShopLat, setNewShopLat] = useState(DEFAULT_SHOP_LAT);
+  const [newShopLng, setNewShopLng] = useState(DEFAULT_SHOP_LNG);
   const [shopFormError, setShopFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -59,6 +64,9 @@ export function MerchantView({
   const [editShopName, setEditShopName] = useState('');
   const [editShopPromptPay, setEditShopPromptPay] = useState('');
   const [editShopDesc, setEditShopDesc] = useState('');
+  const [editShopAddress, setEditShopAddress] = useState('');
+  const [editShopLat, setEditShopLat] = useState(DEFAULT_SHOP_LAT);
+  const [editShopLng, setEditShopLng] = useState(DEFAULT_SHOP_LNG);
   const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,6 +86,9 @@ export function MerchantView({
       setEditShopName(currentShop.name);
       setEditShopPromptPay(currentShop.promptpayId);
       setEditShopDesc(currentShop.description || '');
+      setEditShopAddress(currentShop.addressText || '');
+      setEditShopLat(currentShop.lat ?? DEFAULT_SHOP_LAT);
+      setEditShopLng(currentShop.lng ?? DEFAULT_SHOP_LNG);
       setEditShopMsg(null);
     }
   }, [currentShop]);
@@ -117,6 +128,9 @@ export function MerchantView({
       setEditShopName(currentShop.name);
       setEditShopPromptPay(currentShop.promptpayId);
       setEditShopDesc(currentShop.description || '');
+      setEditShopAddress(currentShop.addressText || '');
+      setEditShopLat(currentShop.lat ?? DEFAULT_SHOP_LAT);
+      setEditShopLng(currentShop.lng ?? DEFAULT_SHOP_LNG);
       setEditShopMsg(null);
     }
     setTab('shop');
@@ -217,12 +231,18 @@ export function MerchantView({
         name: newShopName,
         promptpayId: newShopPromptPay,
         description: newShopDesc,
+        addressText: newShopAddress,
+        lat: newShopLat,
+        lng: newShopLng,
       });
       await onRefresh();
       setActiveShopId(created.shopId);
       setNewShopName('');
       setNewShopPromptPay('');
       setNewShopDesc('');
+      setNewShopAddress('');
+      setNewShopLat(DEFAULT_SHOP_LAT);
+      setNewShopLng(DEFAULT_SHOP_LNG);
       setShowNewShop(false);
       setTab('menu');
     } catch (err) {
@@ -242,9 +262,12 @@ export function MerchantView({
         name: editShopName,
         promptpayId: editShopPromptPay,
         description: editShopDesc,
+        addressText: editShopAddress,
+        lat: editShopLat,
+        lng: editShopLng,
       });
       await onRefresh();
-      setEditShopMsg('บันทึกข้อมูลร้านและ PromptPay เรียบร้อยแล้ว');
+      setEditShopMsg('บันทึกข้อมูลร้าน พิกัด และ PromptPay เรียบร้อยแล้ว');
     } catch (err) {
       setEditShopMsg(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     } finally {
@@ -274,6 +297,9 @@ export function MerchantView({
                   setEditShopName(nextShop.name);
                   setEditShopPromptPay(nextShop.promptpayId);
                   setEditShopDesc(nextShop.description || '');
+                  setEditShopAddress(nextShop.addressText || '');
+                  setEditShopLat(nextShop.lat ?? DEFAULT_SHOP_LAT);
+                  setEditShopLng(nextShop.lng ?? DEFAULT_SHOP_LNG);
                 }
               }}
               aria-label="เลือกร้านค้า"
@@ -474,6 +500,19 @@ export function MerchantView({
                                   </li>
                                 ))}
                               </ul>
+                              {order.deliveryType && (
+                                <p className="text-xs font-medium text-[#068448] mt-1">
+                                  {deliveryTypeLabel(order.deliveryType)}
+                                  {order.deliveryType === 'preorder' && order.deliverySlot
+                                    ? ` · ${order.deliverySlot}`
+                                    : order.deliveryType === 'instant' && typeof order.distanceKm === 'number'
+                                    ? ` · ${order.distanceKm.toFixed(1)} กม.`
+                                    : ''}
+                                  {typeof order.shippingFee === 'number'
+                                    ? ` (ค่าส่ง ${formatBaht(order.shippingFee)})`
+                                    : ''}
+                                </p>
+                              )}
                               {order.note && (
                                 <p className="text-xs text-[#5c635f] mt-1">หมายเหตุ: {order.note}</p>
                               )}
@@ -672,6 +711,35 @@ export function MerchantView({
                   className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448] resize-none"
                 />
               </div>
+              <div className="space-y-2 pt-2 border-t border-[#e4e6e1]">
+                <div>
+                  <label className="block text-xs font-medium text-[#171918]">
+                    พิกัดร้านค้า (ใช้คำนวณระยะทางและค่าขนส่งแบบ "ส่งทันที")
+                  </label>
+                  <p className="text-[11px] text-[#5c635f] mt-0.5">
+                    3 กม.แรก 20 บาท · กม.ถัดไป 5 บาท/กม.
+                  </p>
+                </div>
+                <MapLocationPicker
+                  lat={editShopLat}
+                  lng={editShopLng}
+                  heightClass="h-48"
+                  onChange={({ lat: nextLat, lng: nextLng, suggestedAddress }) => {
+                    setEditShopLat(nextLat);
+                    setEditShopLng(nextLng);
+                    if (suggestedAddress && !editShopAddress.trim()) {
+                      setEditShopAddress(suggestedAddress);
+                    }
+                  }}
+                />
+                <input
+                  type="text"
+                  value={editShopAddress}
+                  onChange={(e) => setEditShopAddress(e.target.value)}
+                  placeholder="ที่อยู่หน้าร้าน (เช่น ซอยอารีย์ 2 เขตพญาไท)"
+                  className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+                />
+              </div>
               {editShopMsg && (
                 <p className="text-xs text-[#068448] bg-[#eaf5ef] rounded px-3 py-2">{editShopMsg}</p>
               )}
@@ -735,6 +803,30 @@ export function MerchantView({
                 onChange={(e) => setNewShopDesc(e.target.value)}
                 placeholder="อาหารปรุงสดใหม่ ส่งไวในหมู่บ้าน"
                 className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448] resize-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#171918]">
+                พิกัดร้านค้า (ใช้คำนวณค่าขนส่งแบบ "ส่งทันที")
+              </label>
+              <MapLocationPicker
+                lat={newShopLat}
+                lng={newShopLng}
+                heightClass="h-44"
+                onChange={({ lat: nextLat, lng: nextLng, suggestedAddress }) => {
+                  setNewShopLat(nextLat);
+                  setNewShopLng(nextLng);
+                  if (suggestedAddress && !newShopAddress.trim()) {
+                    setNewShopAddress(suggestedAddress);
+                  }
+                }}
+              />
+              <input
+                type="text"
+                value={newShopAddress}
+                onChange={(e) => setNewShopAddress(e.target.value)}
+                placeholder="ที่อยู่หน้าร้าน (ไม่บังคับ)"
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
               />
             </div>
             {shopFormError && (

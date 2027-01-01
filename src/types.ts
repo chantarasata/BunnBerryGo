@@ -4,12 +4,17 @@ export type MenuType = 'daily' | 'special';
 
 export type OrderStatus = 'pending_payment' | 'paid' | 'preparing' | 'completed';
 
+export type DeliveryType = 'preorder' | 'instant';
+
 export interface Shop {
   shopId: string;
   name: string;
   description?: string;
   ownerUserId: string;
   promptpayId: string;
+  addressText?: string;
+  lat?: number;
+  lng?: number;
   coverUrl?: string | null;
   createdAt: number;
 }
@@ -80,6 +85,11 @@ export interface Order {
   customerUserId: string;
   delivery?: OrderDeliverySnapshot;
   items: CartItem[];
+  subtotal?: number;
+  deliveryType?: DeliveryType;
+  deliverySlot?: string | null;
+  distanceKm?: number | null;
+  shippingFee?: number;
   total: number;
   promptpayId: string;
   qrUrl: string;

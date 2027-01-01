@@ -3,6 +3,7 @@ import { ShoppingBag, X } from 'lucide-react';
 import type {
   Cart,
   CustomerProfile,
+  DeliveryType,
   LineStatus,
   MenuItem,
   MerchantNotification,
@@ -164,6 +165,8 @@ export default function App() {
   async function handleCheckout(payload: {
     note: string;
     delivery: Omit<OrderDeliverySnapshot, 'userId'>;
+    deliveryType: DeliveryType;
+    deliverySlot: string | null;
     saveAsAddress: boolean;
     setAsDefault: boolean;
   }) {
