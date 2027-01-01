@@ -274,19 +274,96 @@ export function cartFlex(cart: Cart, shopName: string, baseUrl = '', userId = ''
   };
 }
 
+function statusDisplayMeta(status?: Order['status']): { label: string; color: string } {
+  switch (status) {
+    case 'paid':
+      return { label: 'ชำระเงินแล้ว', color: '#068448' };
+    case 'preparing':
+      return { label: 'กำลังจัดเตรียมอาหาร', color: '#B45309' };
+    case 'completed':
+      return { label: 'เสร็จสิ้น / จัดส่งแล้ว', color: '#068448' };
+    case 'pending_payment':
+    default:
+      return { label: 'รอชำระเงิน', color: '#C2410C' };
+  }
+}
+
 export function orderSummaryFlex(
-  order: Pick<Order, 'orderId' | 'shopName' | 'items' | 'total' | 'qrUrl'>,
+  order: Pick<Order, 'orderId' | 'shopName' | 'items' | 'total' | 'qrUrl'> &
+    Partial<
+      Pick<
+        Order,
+        'status' | 'subtotal' | 'shippingFee' | 'deliveryType' | 'deliverySlot' | 'distanceKm' | 'delivery' | 'note'
+      >
+    >,
   baseUrl = ''
 ) {
-  const heroUrl = absoluteImageUrl(baseUrl, order.qrUrl);
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const heroUrl = absoluteImageUrl(cleanBase, order.qrUrl);
+  const statusMeta = statusDisplayMeta(order.status);
   const itemLines = order.items.map((i) => ({
     type: 'text' as const,
     text: `${i.name} x${i.qty} = ${i.price * i.qty} บาท`,
     size: 'sm' as const,
+    wrap: true,
   }));
+  const shippingText =
+    order.deliveryType === 'preorder'
+      ? `ค่าส่งพรีออเดอร์${order.deliverySlot ? ` (${order.deliverySlot})` : ''}: ${order.shippingFee ?? 0} บาท`
+      : order.deliveryType === 'instant'
+      ? `ค่าส่งทันที${typeof order.distanceKm === 'number' ? ` (${order.distanceKm.toFixed(1)} กม.)` : ''}: ${order.shippingFee ?? 0} บาท`
+      : null;
+
+  const extraLines: Array<Record<string, unknown>> = [];
+  if (typeof order.subtotal === 'number') {
+    extraLines.push({
+      type: 'text',
+      text: `ค่าอาหาร: ${order.subtotal} บาท`,
+      size: 'xs',
+      color: '#5c635f',
+    });
+  }
+  if (shippingText) {
+    extraLines.push({
+      type: 'text',
+      text: shippingText,
+      size: 'xs',
+      color: '#5c635f',
+      wrap: true,
+    });
+  }
+  if (order.delivery) {
+    extraLines.push({
+      type: 'text',
+      text: `ส่งถึง: ${order.delivery.customerName} (${order.delivery.phone})`,
+      size: 'xs',
+      color: '#5c635f',
+      margin: 'sm',
+      wrap: true,
+    });
+    if (order.delivery.addressText) {
+      extraLines.push({
+        type: 'text',
+        text: `${order.delivery.addressLabel ? `[${order.delivery.addressLabel}] ` : ''}${order.delivery.addressText}`,
+        size: 'xs',
+        color: '#888888',
+        wrap: true,
+      });
+    }
+  }
+  if (order.note) {
+    extraLines.push({
+      type: 'text',
+      text: `หมายเหตุ: ${order.note}`,
+      size: 'xs',
+      color: '#888888',
+      wrap: true,
+    });
+  }
+
   return {
     type: 'flex' as const,
-    altText: 'สรุปคำสั่งซื้อและ QR ชำระเงิน',
+    altText: `สรุปคำสั่งซื้อ #${order.orderId} (${statusMeta.label})`,
     contents: {
       type: 'bubble' as const,
       ...(heroUrl
@@ -303,22 +380,154 @@ export function orderSummaryFlex(
       body: {
         type: 'box' as const,
         layout: 'vertical' as const,
+        spacing: 'xs' as const,
         contents: [
           { type: 'text' as const, text: `สรุปออเดอร์ #${order.orderId}`, weight: 'bold' as const, size: 'lg' as const },
-          { type: 'text' as const, text: `ร้าน: ${order.shopName}`, size: 'sm' as const, color: '#888888' },
+          { type: 'text' as const, text: `ร้าน: ${order.shopName}`, size: 'sm' as const, color: '#5c635f', wrap: true },
+          {
+            type: 'text' as const,
+            text: `สถานะ: ${statusMeta.label}`,
+            size: 'sm' as const,
+            weight: 'bold' as const,
+            color: statusMeta.color,
+          },
           { type: 'separator' as const, margin: 'md' as const },
           ...itemLines,
           { type: 'separator' as const, margin: 'md' as const },
-          { type: 'text' as const, text: `รวมทั้งหมด: ${order.total} บาท`, weight: 'bold' as const },
+          ...extraLines,
           {
             type: 'text' as const,
-            text: 'สแกน QR ด้านบนเพื่อชำระผ่านแอปธนาคาร',
+            text: `รวมทั้งหมด: ${order.total} บาท`,
+            weight: 'bold' as const,
+            size: 'md' as const,
+            margin: 'sm' as const,
+          },
+          {
+            type: 'text' as const,
+            text: heroUrl
+              ? 'สแกน QR ด้านบนเพื่อชำระผ่านแอปธนาคาร'
+              : 'สามารถเปิดหน้าประวัติออเดอร์เพื่อดู QR และแนบสลิปโอนเงินได้',
             size: 'xs' as const,
             color: '#888888',
             wrap: true,
           },
         ],
       },
+      ...(cleanBase.startsWith('https://')
+        ? {
+            footer: {
+              type: 'box' as const,
+              layout: 'vertical' as const,
+              contents: [
+                {
+                  type: 'button' as const,
+                  style: 'primary' as const,
+                  color: '#068448',
+                  height: 'sm' as const,
+                  action: {
+                    type: 'uri' as const,
+                    label: 'ดูประวัติออเดอร์ / แนบสลิป',
+                    uri: `${cleanBase}/?tab=orders`,
+                  },
+                },
+              ],
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+export function orderStatusUpdateFlex(order: Order, baseUrl = '') {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const statusMeta = statusDisplayMeta(order.status);
+  const itemLines = order.items.map((i) => ({
+    type: 'text' as const,
+    text: `- ${i.name} x${i.qty}`,
+    size: 'sm' as const,
+    color: '#374151',
+    wrap: true,
+  }));
+
+  return {
+    type: 'flex' as const,
+    altText: `อัปเดตสถานะออเดอร์ #${order.orderId}: ${statusMeta.label}`,
+    contents: {
+      type: 'bubble' as const,
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'xs' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: 'อัปเดตสถานะคำสั่งซื้อ',
+            size: 'xs' as const,
+            color: '#068448',
+            weight: 'bold' as const,
+          },
+          {
+            type: 'text' as const,
+            text: `ออเดอร์ #${order.orderId}`,
+            weight: 'bold' as const,
+            size: 'lg' as const,
+          },
+          {
+            type: 'text' as const,
+            text: `ร้าน: ${order.shopName}`,
+            size: 'sm' as const,
+            color: '#5c635f',
+            wrap: true,
+          },
+          {
+            type: 'box' as const,
+            layout: 'vertical' as const,
+            margin: 'sm' as const,
+            paddingAll: 'sm' as const,
+            backgroundColor: '#F3F4F6',
+            cornerRadius: 'md' as const,
+            contents: [
+              {
+                type: 'text' as const,
+                text: `สถานะล่าสุด: ${statusMeta.label}`,
+                size: 'sm' as const,
+                weight: 'bold' as const,
+                color: statusMeta.color,
+                wrap: true,
+              },
+            ],
+          },
+          { type: 'separator' as const, margin: 'md' as const },
+          ...itemLines,
+          {
+            type: 'text' as const,
+            text: `ยอดรวม: ${order.total} บาท`,
+            weight: 'bold' as const,
+            size: 'sm' as const,
+            margin: 'sm' as const,
+          },
+        ],
+      },
+      ...(cleanBase.startsWith('https://')
+        ? {
+            footer: {
+              type: 'box' as const,
+              layout: 'vertical' as const,
+              contents: [
+                {
+                  type: 'button' as const,
+                  style: 'secondary' as const,
+                  height: 'sm' as const,
+                  action: {
+                    type: 'uri' as const,
+                    label: 'ดูรายละเอียดออเดอร์',
+                    uri: `${cleanBase}/?tab=orders`,
+                  },
+                },
+              ],
+            },
+          }
+        : {}),
     },
   };
 }

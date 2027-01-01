@@ -59,6 +59,7 @@ import {
   menuListFlex,
   orderHistoryFlex,
   orderOnWebFlex,
+  orderStatusUpdateFlex,
   orderSummaryFlex,
   qtySelectFlex,
   quickActionFlex,
@@ -261,6 +262,31 @@ function toLineMessages(
     .filter((x): x is line.messagingApi.Message => Boolean(x));
 }
 
+async function pushCustomerOrderMessage(
+  order: Order,
+  mode: 'created' | 'status_changed',
+  baseUrl = ''
+): Promise<void> {
+  const lineClient = getLineClient();
+  const customerId = order.customerUserId;
+  if (!lineClient || !customerId || !customerId.startsWith('U')) {
+    return;
+  }
+  const resolvedBaseUrl = (baseUrl || getLineStatus().baseUrl || '').replace(/\/+$/, '');
+  try {
+    const flex =
+      mode === 'created'
+        ? orderSummaryFlex(order, resolvedBaseUrl)
+        : orderStatusUpdateFlex(order, resolvedBaseUrl);
+    await lineClient.pushMessage({
+      to: customerId,
+      messages: [flex as unknown as line.messagingApi.Message],
+    });
+  } catch (err) {
+    console.error(`LINE customer pushMessage (${mode}) failed:`, err);
+  }
+}
+
 async function performCheckout(
   userId: string,
   note?: string,
@@ -268,7 +294,8 @@ async function performCheckout(
   saveAsAddress = false,
   setAsDefault = false,
   deliveryType: DeliveryType = 'preorder',
-  deliverySlot?: string | null
+  deliverySlot?: string | null,
+  options?: { baseUrl?: string; notifyCustomerViaPush?: boolean }
 ): Promise<Order> {
   const cart = getCart(userId);
   if (!cart || cart.items.length === 0) {
@@ -417,6 +444,11 @@ async function performCheckout(
     } catch (err) {
       console.error('LINE pushMessage failed:', err);
     }
+  }
+
+  // Send order summary + status to customer's LINE (e.g. web checkout)
+  if (options?.notifyCustomerViaPush !== false) {
+    await pushCustomerOrderMessage(order, 'created', options?.baseUrl);
   }
 
   clearCart(userId);
@@ -716,7 +748,9 @@ async function handleSimulatorEvent(params: {
 
   if (text === 'ชำระเงิน') {
     try {
-      const order = await performCheckout(userId);
+      const order = await performCheckout(userId, undefined, undefined, false, false, 'preorder', null, {
+        notifyCustomerViaPush: false,
+      });
       didMutate = true;
       messages.push(
         makeBotMsg({
@@ -1421,6 +1455,10 @@ async function startServer() {
         saveAsAddress?: boolean;
         setAsDefault?: boolean;
       };
+      const checkoutBaseUrl = (getLineStatus().baseUrl || `${req.protocol}://${req.get('host')}`).replace(
+        /\/+$/,
+        ''
+      );
       const order = await performCheckout(
         userId,
         note,
@@ -1428,7 +1466,8 @@ async function startServer() {
         Boolean(saveAsAddress),
         Boolean(setAsDefault),
         deliveryType,
-        deliverySlot
+        deliverySlot,
+        { baseUrl: checkoutBaseUrl, notifyCustomerViaPush: true }
       );
       res.status(201).json(order);
     } catch (err) {
@@ -1446,7 +1485,7 @@ async function startServer() {
     res.json(getAllOrders());
   });
 
-  app.patch('/api/orders/:orderId/status', (req, res) => {
+  app.patch('/api/orders/:orderId/status', async (req, res) => {
     const allowed: OrderStatus[] = ['pending_payment', 'paid', 'preparing', 'completed'];
     const { status, userId } = req.body as { status?: OrderStatus; userId?: string };
     if (!status || !allowed.includes(status)) {
@@ -1466,10 +1505,15 @@ async function startServer() {
         return;
       }
     }
+    const previousStatus = existingOrder.status;
     const updated = updateOrderStatus(req.params.orderId, status);
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
       return;
+    }
+    if (previousStatus !== updated.status) {
+      const baseUrl = (getLineStatus().baseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+      await pushCustomerOrderMessage(updated, 'status_changed', baseUrl);
     }
     res.json(updated);
   });
@@ -1505,6 +1549,7 @@ async function startServer() {
       fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
       const slipUrl = `/api/uploads/${filename}`;
 
+      const previousStatus = existing.status;
       const updated = attachOrderPaymentSlip(orderId, slipUrl);
       if (!updated) {
         res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
@@ -1547,6 +1592,10 @@ async function startServer() {
         } catch (err) {
           console.error('LINE slip pushMessage failed:', err);
         }
+      }
+
+      if (previousStatus !== updated.status) {
+        await pushCustomerOrderMessage(updated, 'status_changed', baseUrl);
       }
 
       res.json(updated);
