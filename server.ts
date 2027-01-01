@@ -120,6 +120,37 @@ function getLineStatus() {
   };
 }
 
+let cachedLineChatUrl: string | null = null;
+let lineBotInfoFetchedAt = 0;
+
+async function getLineChatUrl(): Promise<string> {
+  const status = getLineStatus();
+  if (!status.configured || !process.env.CHANNEL_ACCESS_TOKEN) {
+    return 'https://line.me/R/nv/chat';
+  }
+  const now = Date.now();
+  if (cachedLineChatUrl && now - lineBotInfoFetchedAt < 6 * 60 * 60 * 1000) {
+    return cachedLineChatUrl;
+  }
+  try {
+    const resp = await fetch('https://api.line.me/v2/bot/info', {
+      headers: { Authorization: `Bearer ${process.env.CHANNEL_ACCESS_TOKEN}` },
+    });
+    if (resp.ok) {
+      const info = (await resp.json()) as { basicId?: string };
+      if (info.basicId && /^@[a-zA-Z0-9._-]+$/.test(info.basicId)) {
+        cachedLineChatUrl = `https://line.me/R/ti/p/${encodeURIComponent(info.basicId)}`;
+        lineBotInfoFetchedAt = now;
+        return cachedLineChatUrl;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not fetch LINE bot info:', err);
+  }
+  lineBotInfoFetchedAt = now;
+  return cachedLineChatUrl || 'https://line.me/R/nv/chat';
+}
+
 function getLineClient() {
   const status = getLineStatus();
   if (!status.configured) return null;
@@ -996,13 +1027,14 @@ async function startServer() {
     res.json({ ok: true, line: getLineStatus() });
   });
 
-  app.get('/api/bootstrap', (req, res) => {
+  app.get('/api/bootstrap', async (req, res) => {
     const rawUserId = String(req.query.userId || DEFAULT_USER_ID);
     const userId = sanitizeLineUserId(rawUserId) || DEFAULT_USER_ID;
     // Silently initialize customer record for incoming real LINE UIDs
     if (/^U[0-9a-f]{16,}$/i.test(userId)) {
       ensureCustomer(userId);
     }
+    const lineChatUrl = await getLineChatUrl();
     res.json({
       userId,
       customer: getCustomerByUserId(userId),
@@ -1012,7 +1044,10 @@ async function startServer() {
       orders: getAllOrders(),
       notifications: getNotifications(userId),
       userState: getState(userId),
-      lineStatus: getLineStatus(),
+      lineStatus: {
+        ...getLineStatus(),
+        lineChatUrl,
+      },
     });
   });
 

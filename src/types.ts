@@ -196,6 +196,7 @@ export interface LineStatus {
   hasChannelSecret: boolean;
   webhookPath: string;
   baseUrl: string;
+  lineChatUrl?: string;
 }
 
 export interface BootstrapPayload {
