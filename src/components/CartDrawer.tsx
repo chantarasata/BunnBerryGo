@@ -201,19 +201,14 @@ export function CartDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end"
+      className="fixed inset-0 z-50 bg-white w-full h-[100dvh] flex flex-col"
       role="dialog"
       aria-modal="true"
       aria-label="ตะกร้าสินค้า"
     >
-      <div
-        className="fixed inset-0 bg-black/35 transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div className="relative z-10 w-full max-w-lg bg-white h-[100dvh] flex flex-col border-l border-[#e4e6e1] shadow-xl">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#e4e6e1] shrink-0">
+      {/* Header */}
+      <div className="border-b border-[#e4e6e1] bg-white shrink-0">
+        <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4">
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-semibold text-[#171918]">ตะกร้าของฉัน</h2>
             <p className="text-xs text-[#5c635f] mt-0.5 truncate">
@@ -231,9 +226,11 @@ export function CartDrawer({
             <X className="w-5 h-5" />
           </button>
         </div>
+      </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6">
+        <div className="max-w-3xl mx-auto w-full h-full">
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12">
               <ShoppingBag className="w-10 h-10 text-[#9aa29d] mb-3" strokeWidth={1.5} />
@@ -250,7 +247,7 @@ export function CartDrawer({
               </button>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-6 pb-4">
               {/* Cart items */}
               <ul className="divide-y divide-[#e4e6e1]">
                 {items.map((item) => (
@@ -692,10 +689,12 @@ export function CartDrawer({
             </div>
           )}
         </div>
+      </div>
 
-        {/* Footer */}
-        {items.length > 0 && (
-          <div className="border-t border-[#e4e6e1] px-4 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#f8f8f6] space-y-3 shrink-0">
+      {/* Footer */}
+      {items.length > 0 && (
+        <div className="border-t border-[#e4e6e1] bg-[#f8f8f6] shrink-0">
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
             <div className="space-y-1.5 text-sm">
               <div className="flex items-center justify-between text-[#5c635f]">
                 <span>ค่าอาหาร ({itemCount} ที่)</span>
@@ -739,8 +738,8 @@ export function CartDrawer({
               </button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
