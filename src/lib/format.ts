@@ -104,6 +104,43 @@ export function formatThaiDate(isoDate?: string | null): string {
   });
 }
 
+export const WEEKDAY_OPTIONS: { value: number; label: string; short: string }[] = [
+  { value: 1, label: 'จันทร์', short: 'จ.' },
+  { value: 2, label: 'อังคาร', short: 'อ.' },
+  { value: 3, label: 'พุธ', short: 'พ.' },
+  { value: 4, label: 'พฤหัส', short: 'พฤ.' },
+  { value: 5, label: 'ศุกร์', short: 'ศ.' },
+  { value: 6, label: 'เสาร์', short: 'ส.' },
+  { value: 0, label: 'อาทิตย์', short: 'อา.' },
+];
+
+const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+export function getTodayWeekdayBangkok(): number {
+  const iso = getTodayDateISO();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  }
+  return new Date().getDay();
+}
+
+export function sortWeekdays(days: number[]): number[] {
+  const unique = new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6));
+  return WEEKDAY_ORDER.filter((d) => unique.has(d));
+}
+
+export function formatWeekdaysThai(days?: number[] | null): string {
+  if (!days || days.length === 0) return 'แสดงทุกวัน';
+  const sorted = sortWeekdays(days);
+  if (sorted.length === 0) return 'แสดงทุกวัน';
+  if (sorted.length === 7) return 'แสดงทุกวัน';
+  const labels = sorted
+    .map((v) => WEEKDAY_OPTIONS.find((w) => w.value === v)?.label)
+    .filter((x): x is string => Boolean(x));
+  return labels.length > 0 ? labels.join(', ') : 'แสดงทุกวัน';
+}
+
 export function openStreetMapUrl(lat: number, lng: number): string {
   return `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=16/${lat.toFixed(6)}/${lng.toFixed(6)}`;
 }

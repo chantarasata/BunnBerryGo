@@ -163,6 +163,7 @@ export const api = {
     price: number;
     type: MenuType;
     availableDate?: string | null;
+    availableDays?: number[];
     description?: string;
     photoUrl: string | null;
   }) =>
@@ -174,7 +175,10 @@ export const api = {
   updateMenuItem: (
     itemId: string,
     payload: Partial<
-      Pick<MenuItem, 'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'availableDate' | 'available'>
+      Pick<
+        MenuItem,
+        'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'availableDate' | 'availableDays' | 'available'
+      >
     >
   ) =>
     request<MenuItem>(`/api/menu/${itemId}`, {

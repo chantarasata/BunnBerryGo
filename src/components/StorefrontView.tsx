@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Download, Plus, QrCode, Search, X } from 'lucide-react';
 import type { Cart, MenuItem, MenuType, Shop } from '../types';
-import { formatBaht, formatPromptPay, getTodayDateISO, menuTypeLabel } from '../lib/format';
+import { formatBaht, formatPromptPay, getTodayWeekdayBangkok, menuTypeLabel } from '../lib/format';
 import { FoodImage } from './FoodImage';
 
 const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
@@ -24,7 +24,7 @@ export function StorefrontView({
   const [query, setQuery] = useState('');
   const [qrShop, setQrShop] = useState<Shop | null>(null);
 
-  const todayISO = getTodayDateISO();
+  const todayWeekday = getTodayWeekdayBangkok();
 
   const shopMap = useMemo(() => {
     const map = new Map<string, Shop>();
@@ -36,12 +36,17 @@ export function StorefrontView({
     () =>
       menuItems.filter((item) => {
         if (!item.available) return false;
-        if (item.type === 'special' && item.availableDate && item.availableDate !== todayISO) {
+        if (
+          item.type === 'special' &&
+          Array.isArray(item.availableDays) &&
+          item.availableDays.length > 0 &&
+          !item.availableDays.includes(todayWeekday)
+        ) {
           return false;
         }
         return true;
       }),
-    [menuItems, todayISO]
+    [menuItems, todayWeekday]
   );
 
   const filteredItems = useMemo(() => {

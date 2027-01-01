@@ -1260,16 +1260,18 @@ async function startServer() {
   });
 
   app.post('/api/menu', (req, res) => {
-    const { userId, shopId, name, price, photoUrl, type, availableDate, description } = req.body as {
-      userId?: string;
-      shopId?: string;
-      name?: string;
-      price?: number;
-      photoUrl?: string | null;
-      type?: MenuType;
-      availableDate?: string | null;
-      description?: string;
-    };
+    const { userId, shopId, name, price, photoUrl, type, availableDate, availableDays, description } =
+      req.body as {
+        userId?: string;
+        shopId?: string;
+        name?: string;
+        price?: number;
+        photoUrl?: string | null;
+        type?: MenuType;
+        availableDate?: string | null;
+        availableDays?: number[];
+        description?: string;
+      };
     const shop = shopId ? getShopById(shopId) : undefined;
     if (!shopId || !shop) {
       res.status(400).json({ error: 'กรุณาเลือกร้านค้าที่ถูกต้อง' });
@@ -1298,6 +1300,7 @@ async function startServer() {
       photoUrl: photoUrl || null,
       type: type === 'special' ? 'special' : 'daily',
       availableDate: type === 'special' ? availableDate ?? null : null,
+      availableDays: type === 'special' ? availableDays ?? [] : [],
       description,
     });
     res.status(201).json(item);
@@ -1317,6 +1320,7 @@ async function startServer() {
       photoUrl?: string | null;
       type?: MenuType;
       availableDate?: string | null;
+      availableDays?: number[];
       available?: boolean;
     };
     if (userId !== undefined) {

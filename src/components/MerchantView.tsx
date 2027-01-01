@@ -3,15 +3,17 @@ import { Calendar, Download, ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCo
 import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
 import { api } from '../lib/api';
 import {
+  WEEKDAY_OPTIONS,
   formatBaht,
   formatPhone,
   formatPromptPay,
-  formatThaiDate,
   formatThaiDateTime,
+  formatWeekdaysThai,
   isToday,
   menuTypeLabel,
   openStreetMapUrl,
   orderStatusMeta,
+  sortWeekdays,
 } from '../lib/format';
 import { DEFAULT_SHOP_LAT, DEFAULT_SHOP_LNG, deliveryTypeLabel } from '../lib/shipping';
 import { FoodImage } from './FoodImage';
@@ -100,7 +102,7 @@ export function MerchantView({
   const [itemName, setItemName] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemType, setItemType] = useState<MenuType>('daily');
-  const [itemAvailableDate, setItemAvailableDate] = useState('');
+  const [itemAvailableDays, setItemAvailableDays] = useState<number[]>([]);
   const [itemDesc, setItemDesc] = useState('');
   const [itemPhotoUrl, setItemPhotoUrl] = useState<string | null>(null);
   const [itemError, setItemError] = useState<string | null>(null);
@@ -143,7 +145,7 @@ export function MerchantView({
     setItemName('');
     setItemPrice('');
     setItemType(presetType);
-    setItemAvailableDate('');
+    setItemAvailableDays([]);
     setItemDesc('');
     setItemPhotoUrl(null);
     setItemError(null);
@@ -155,11 +157,17 @@ export function MerchantView({
     setItemName(item.name);
     setItemPrice(String(item.price));
     setItemType(item.type);
-    setItemAvailableDate(item.availableDate || '');
+    setItemAvailableDays(Array.isArray(item.availableDays) ? sortWeekdays(item.availableDays) : []);
     setItemDesc(item.description || '');
     setItemPhotoUrl(item.photoUrl);
     setItemError(null);
     setShowMenuModal(true);
+  }
+
+  function toggleAvailableDay(dayValue: number) {
+    setItemAvailableDays((prev) =>
+      prev.includes(dayValue) ? prev.filter((d) => d !== dayValue) : sortWeekdays([...prev, dayValue])
+    );
   }
 
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -199,13 +207,14 @@ export function MerchantView({
     }
     setSaving(true);
     try {
-      const availableDatePayload = itemType === 'special' ? itemAvailableDate || null : null;
+      const availableDaysPayload = itemType === 'special' ? sortWeekdays(itemAvailableDays) : [];
       if (editingItem) {
         await api.updateMenuItem(editingItem.itemId, {
           name: itemName.trim(),
           price,
           type: itemType,
-          availableDate: availableDatePayload,
+          availableDate: null,
+          availableDays: availableDaysPayload,
           description: itemDesc.trim(),
           photoUrl: itemPhotoUrl,
         });
@@ -215,7 +224,8 @@ export function MerchantView({
           name: itemName.trim(),
           price,
           type: itemType,
-          availableDate: availableDatePayload,
+          availableDate: null,
+          availableDays: availableDaysPayload,
           description: itemDesc.trim(),
           photoUrl: itemPhotoUrl,
         });
@@ -671,8 +681,8 @@ export function MerchantView({
                         <p className="inline-flex items-center gap-1 text-[11px] text-[#068448] mt-1.5">
                           <Calendar className="w-3 h-3 shrink-0" />
                           <span>
-                            {item.availableDate
-                              ? `แสดงวันที่ ${formatThaiDate(item.availableDate)}`
+                            {item.availableDays && item.availableDays.length > 0 && item.availableDays.length < 7
+                              ? `แสดงวัน${formatWeekdaysThai(item.availableDays)}`
                               : 'แสดงทุกวัน'}
                           </span>
                         </p>
@@ -967,27 +977,46 @@ export function MerchantView({
             </div>
 
             {itemType === 'special' && (
-              <div className="space-y-1.5 p-3 rounded-md bg-[#f8f8f6] border border-[#e4e6e1]">
-                <label className="block text-xs font-medium text-[#171918]">
-                  วันที่แสดงเมนูพิเศษบนหน้าเว็บ (เว้นว่าง = แสดงทุกวัน)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="date"
-                    value={itemAvailableDate}
-                    onChange={(e) => setItemAvailableDate(e.target.value)}
-                    className="flex-1 rounded-md border border-[#e4e6e1] bg-white px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
-                  />
-                  {itemAvailableDate && (
+              <div className="space-y-2.5 p-3 rounded-md bg-[#f8f8f6] border border-[#e4e6e1]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#171918]">
+                    วันแสดงเมนูพิเศษ (ไม่เลือก = แสดงทุกวัน)
+                  </label>
+                  {itemAvailableDays.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setItemAvailableDate('')}
-                      className="px-3 py-2 text-xs font-medium text-[#5c635f] bg-white border border-[#e4e6e1] rounded-md hover:text-[#171918] cursor-pointer whitespace-nowrap"
+                      onClick={() => setItemAvailableDays([])}
+                      className="text-[11px] font-medium text-[#068448] hover:underline cursor-pointer whitespace-nowrap"
                     >
                       แสดงทุกวัน
                     </button>
                   )}
                 </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAY_OPTIONS.map((day) => {
+                    const selected = itemAvailableDays.includes(day.value);
+                    return (
+                      <button
+                        key={day.value}
+                        type="button"
+                        onClick={() => toggleAvailableDay(day.value)}
+                        aria-pressed={selected}
+                        className={`px-3 py-1.5 text-xs font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                          selected
+                            ? 'bg-[#068448] border-[#068448] text-white'
+                            : 'bg-white border-[#e4e6e1] text-[#5c635f] hover:text-[#171918] hover:border-[#9aa29d]'
+                        }`}
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[#5c635f]">
+                  {itemAvailableDays.length === 0 || itemAvailableDays.length === 7
+                    ? 'สถานะ: แสดงทุกวัน'
+                    : `สถานะ: แสดงเฉพาะวัน${formatWeekdaysThai(itemAvailableDays)}`}
+                </p>
               </div>
             )}
 

@@ -29,6 +29,7 @@ export interface MenuItem {
   photoUrl: string | null;
   type: MenuType;
   availableDate?: string | null;
+  availableDays?: number[];
   available: boolean;
   createdAt: number;
 }

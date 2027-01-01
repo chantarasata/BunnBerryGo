@@ -431,6 +431,20 @@ function normalizeAvailableDate(raw: unknown): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
 }
 
+const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+function normalizeAvailableDays(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const valid = new Set<number>();
+  for (const val of raw) {
+    const num = typeof val === 'number' ? val : Number(val);
+    if (Number.isInteger(num) && num >= 0 && num <= 6) {
+      valid.add(num);
+    }
+  }
+  return WEEKDAY_ORDER.filter((d) => valid.has(d));
+}
+
 export function addMenuItem(input: {
   shopId: string;
   name: string;
@@ -438,6 +452,7 @@ export function addMenuItem(input: {
   photoUrl: string | null;
   type: MenuType;
   availableDate?: string | null;
+  availableDays?: number[];
   description?: string;
 }): MenuItem {
   const itemId = nanoid(6);
@@ -450,6 +465,7 @@ export function addMenuItem(input: {
     photoUrl: input.photoUrl || null,
     type: input.type,
     availableDate: input.type === 'special' ? normalizeAvailableDate(input.availableDate) : null,
+    availableDays: input.type === 'special' ? normalizeAvailableDays(input.availableDays) : [],
     available: true,
     createdAt: Date.now(),
   };
@@ -466,7 +482,10 @@ export function addMenuItem(input: {
 export function updateMenuItem(
   itemId: string,
   patch: Partial<
-    Pick<MenuItem, 'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'availableDate' | 'available'>
+    Pick<
+      MenuItem,
+      'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'availableDate' | 'availableDays' | 'available'
+    >
   >
 ): MenuItem | null {
   const existing = db.menuItems[itemId];
@@ -478,6 +497,12 @@ export function updateMenuItem(
       : patch.availableDate !== undefined
       ? normalizeAvailableDate(patch.availableDate)
       : existing.availableDate ?? null;
+  const nextAvailableDays =
+    nextType !== 'special'
+      ? []
+      : patch.availableDays !== undefined
+      ? normalizeAvailableDays(patch.availableDays)
+      : existing.availableDays ?? [];
   db.menuItems[itemId] = {
     ...existing,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
@@ -486,6 +511,7 @@ export function updateMenuItem(
     ...(patch.photoUrl !== undefined ? { photoUrl: patch.photoUrl } : {}),
     ...(patch.type !== undefined ? { type: patch.type } : {}),
     availableDate: nextAvailableDate,
+    availableDays: nextAvailableDays,
     ...(patch.available !== undefined ? { available: patch.available } : {}),
   };
   save();
