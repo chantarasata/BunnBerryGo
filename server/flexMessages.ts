@@ -623,30 +623,34 @@ export function buildRichMenuSpecs(baseUrl = '') {
       ],
     },
     customerMenu: {
-      size: { width: 2500, height: 1686 },
-      selected: false,
+      size: { width: 1200, height: 810 },
+      selected: true,
       name: 'customer-menu',
-      chatBarText: 'เมนูลูกค้า',
+      chatBarText: 'เมนูหลัก',
       areas: [
         {
-          bounds: { x: 0, y: 0, width: 1250, height: 843 },
+          bounds: { x: 0, y: 0, width: 600, height: 405 },
           action: { type: 'uri', label: 'สั่งอาหาร', uri: `${origin}/?tab=storefront` },
         },
         {
-          bounds: { x: 1250, y: 0, width: 1250, height: 843 },
+          bounds: { x: 600, y: 0, width: 600, height: 405 },
           action: { type: 'uri', label: 'ตะกร้าของฉัน', uri: `${origin}/?tab=storefront&cart=1` },
         },
         {
-          bounds: { x: 0, y: 843, width: 1250, height: 843 },
+          bounds: { x: 0, y: 405, width: 600, height: 405 },
           action: { type: 'uri', label: 'ประวัติคำสั่งซื้อ', uri: `${origin}/?tab=orders` },
         },
         {
-          bounds: { x: 1250, y: 843, width: 1250, height: 843 },
-          action: { type: 'uri', label: 'สลับเป็นแม่ค้า', uri: `${origin}/?tab=merchant` },
+          bounds: { x: 600, y: 405, width: 600, height: 405 },
+          action: { type: 'uri', label: 'สำหรับแม่ค้า', uri: `${origin}/?tab=merchant` },
         },
       ],
     },
   };
 }
+
+export const RICH_MENU_IMAGES = {
+  customerMenu: '/assets/richmenu-customer.jpg',
+};
 
 export const RICH_MENU_SPECS = buildRichMenuSpecs();

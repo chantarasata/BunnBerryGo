@@ -803,47 +803,42 @@ export function LineSimulatorView({
                 )}
 
                 {richMenu === 'customer-menu' && (
-                  <div className="grid grid-cols-2 divide-x divide-y divide-[#e4e6e1] bg-white">
-                    <button
-                      type="button"
-                      onClick={onOpenStorefront}
-                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
-                      title="เปิดหน้าเว็บสั่งอาหาร"
-                    >
-                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
-                      <Utensils className="w-4.5 h-4.5 text-[#068448]" />
-                      <span className="text-xs font-medium text-[#171918]">สั่งอาหาร</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenCart}
-                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
-                      title="เปิดตะกร้าสินค้าบนหน้าเว็บ"
-                    >
-                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
-                      <ShoppingCart className="w-4.5 h-4.5 text-[#068448]" />
-                      <span className="text-xs font-medium text-[#171918]">ตะกร้าของฉัน</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenOrders}
-                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
-                      title="เปิดหน้าประวัติคำสั่งซื้อ"
-                    >
-                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
-                      <ClipboardList className="w-4.5 h-4.5 text-[#068448]" />
-                      <span className="text-xs font-medium text-[#171918]">ประวัติคำสั่งซื้อ</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRichMenuSwitch('merchant', 'สลับเป็นแม่ค้า')}
-                      className="relative h-[68px] flex flex-col items-center justify-center gap-1 hover:bg-[#eaf5ef] transition-colors cursor-pointer"
-                      title="เปิดหน้าร้านค้าของฉัน"
-                    >
-                      <ExternalLink className="w-3 h-3 text-[#5c635f] absolute top-2 right-2.5" />
-                      <RefreshCw className="w-4.5 h-4.5 text-[#5c635f]" />
-                      <span className="text-xs font-medium text-[#171918]">สลับเป็นแม่ค้า</span>
-                    </button>
+                  <div className="relative w-full aspect-[1200/810] bg-white overflow-hidden">
+                    <img
+                      src="/assets/richmenu-customer.jpg"
+                      alt="Rich Menu หลัก"
+                      className="w-full h-full object-cover select-none pointer-events-none"
+                    />
+                    <div className="absolute inset-0 grid grid-cols-2 grid-rows-2">
+                      <button
+                        type="button"
+                        onClick={onOpenStorefront}
+                        className="cursor-pointer hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                        aria-label="สั่งอาหาร"
+                        title="เปิดหน้าเว็บสั่งอาหาร"
+                      />
+                      <button
+                        type="button"
+                        onClick={onOpenCart}
+                        className="cursor-pointer hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                        aria-label="ตะกร้าของฉัน"
+                        title="เปิดตะกร้าสินค้าบนหน้าเว็บ"
+                      />
+                      <button
+                        type="button"
+                        onClick={onOpenOrders}
+                        className="cursor-pointer hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                        aria-label="ประวัติคำสั่งซื้อ"
+                        title="เปิดหน้าประวัติคำสั่งซื้อ"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRichMenuSwitch('merchant', 'สลับเป็นแม่ค้า')}
+                        className="cursor-pointer hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
+                        aria-label="สำหรับแม่ค้า"
+                        title="เปิดหน้าร้านค้าของฉัน"
+                      />
+                    </div>
                   </div>
                 )}
 

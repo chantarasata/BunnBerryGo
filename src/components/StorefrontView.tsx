@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Plus, Search } from 'lucide-react';
+import { ArrowRight, Download, Plus, QrCode, Search, X } from 'lucide-react';
 import type { Cart, MenuItem, MenuType, Shop } from '../types';
-import { formatBaht, formatPromptPay, menuTypeLabel } from '../lib/format';
+import { formatBaht, formatPromptPay, getTodayDateISO, menuTypeLabel } from '../lib/format';
 import { FoodImage } from './FoodImage';
 
 const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
@@ -11,8 +11,6 @@ interface StorefrontViewProps {
   menuItems: MenuItem[];
   cart: Cart | null;
   onAddToCart: (item: MenuItem, qty: number) => void;
-  onOpenLineChat: () => void;
-  onOpenMerchant: () => void;
 }
 
 export function StorefrontView({
@@ -20,12 +18,13 @@ export function StorefrontView({
   menuItems,
   cart,
   onAddToCart,
-  onOpenLineChat,
-  onOpenMerchant,
 }: StorefrontViewProps) {
   const [selectedShopId, setSelectedShopId] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | MenuType>('all');
   const [query, setQuery] = useState('');
+  const [qrShop, setQrShop] = useState<Shop | null>(null);
+
+  const todayISO = getTodayDateISO();
 
   const shopMap = useMemo(() => {
     const map = new Map<string, Shop>();
@@ -33,10 +32,21 @@ export function StorefrontView({
     return map;
   }, [shops]);
 
+  const availableTodayItems = useMemo(
+    () =>
+      menuItems.filter((item) => {
+        if (!item.available) return false;
+        if (item.type === 'special' && item.availableDate && item.availableDate !== todayISO) {
+          return false;
+        }
+        return true;
+      }),
+    [menuItems, todayISO]
+  );
+
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return menuItems.filter((item) => {
-      if (!item.available) return false;
+    return availableTodayItems.filter((item) => {
       if (selectedShopId !== 'all' && item.shopId !== selectedShopId) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (q) {
@@ -49,7 +59,9 @@ export function StorefrontView({
       }
       return true;
     });
-  }, [menuItems, selectedShopId, typeFilter, query, shopMap]);
+  }, [availableTodayItems, selectedShopId, typeFilter, query, shopMap]);
+
+  const selectedShop = selectedShopId !== 'all' ? shopMap.get(selectedShopId) : undefined;
 
   const qtyInCart = (itemId: string) =>
     cart?.items.find((i) => i.itemId === itemId)?.qty || 0;
@@ -69,7 +81,7 @@ export function StorefrontView({
             สั่งอาหารจากครัวใกล้บ้าน พร้อมสร้าง QR ชำระเงินอัตโนมัติ
           </h1>
           <p className="text-base text-[#5c635f] leading-relaxed max-w-[46ch]">
-            รองรับทั้งการสั่งผ่านหน้าเว็บและแชท LINE Bot พร้อม Rich Menu แยกโหมดลูกค้า–แม่ค้า แจ้งเตือนออเดอร์ถึงเจ้าของร้านทันทีที่ยืนยันคำสั่งซื้อ
+            เลือกเมนูประจำวันและเมนูพิเศษประจำวันจากร้านค้าใกล้บ้าน พร้อมสร้าง PromptPay QR ชำระเงินและติดตามสถานะออเดอร์ได้ทันที
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-1">
             <a
@@ -79,13 +91,6 @@ export function StorefrontView({
               <span>เลือกดูเมนูทั้งหมด</span>
               <ArrowRight className="w-4 h-4" />
             </a>
-            <button
-              type="button"
-              onClick={onOpenLineChat}
-              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded-md hover:bg-[#f1f2ee] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <span>ลองสั่งผ่านแชท LINE</span>
-            </button>
           </div>
           <div className="flex items-center gap-6 pt-3 border-t border-[#e4e6e1] text-xs text-[#5c635f]">
             <div>
@@ -96,9 +101,9 @@ export function StorefrontView({
             </div>
             <div>
               <span className="font-mono font-semibold text-[#171918] text-base tabular-nums mr-1.5">
-                {menuItems.filter((m) => m.available).length}
+                {availableTodayItems.length}
               </span>
-              เมนูพร้อมสั่ง
+              เมนูพร้อมสั่งวันนี้
             </div>
           </div>
         </div>
@@ -189,21 +194,29 @@ export function StorefrontView({
         </div>
 
         {/* Selected Shop Info Strip */}
-        {selectedShopId !== 'all' && shopMap.get(selectedShopId) && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 px-4 bg-[#f1f2ee] rounded-md text-sm">
+        {selectedShop && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 px-4 bg-[#f1f2ee] rounded-md text-sm">
             <div>
-              <span className="font-semibold text-[#171918]">
-                {shopMap.get(selectedShopId)!.name}
-              </span>
-              {shopMap.get(selectedShopId)!.description && (
-                <span className="text-[#5c635f] ml-2">
-                  · {shopMap.get(selectedShopId)!.description}
-                </span>
+              <span className="font-semibold text-[#171918]">{selectedShop.name}</span>
+              {selectedShop.description && (
+                <span className="text-[#5c635f] ml-2">· {selectedShop.description}</span>
               )}
             </div>
-            <span className="text-xs font-mono text-[#5c635f] whitespace-nowrap">
-              PromptPay: {formatPromptPay(shopMap.get(selectedShopId)!.promptpayId)}
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="text-xs font-mono text-[#5c635f] whitespace-nowrap">
+                PromptPay: {formatPromptPay(selectedShop.promptpayId)}
+              </span>
+              {selectedShop.promptpayQrUrl && (
+                <button
+                  type="button"
+                  onClick={() => setQrShop(selectedShop)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f8f8f6] cursor-pointer whitespace-nowrap"
+                >
+                  <QrCode className="w-3.5 h-3.5 text-[#068448]" />
+                  <span>ดู QR ร้าน</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -275,7 +288,7 @@ export function StorefrontView({
           <p className="text-xs font-mono text-[#068448] mb-2">01</p>
           <h3 className="text-base font-semibold text-[#171918]">เลือกร้านค้าและเมนูอาหาร</h3>
           <p className="text-sm text-[#5c635f] mt-1.5 leading-relaxed">
-            ลูกค้าเลือกสั่งได้ทั้งผ่านหน้าเว็บนี้ หรือกด Rich Menu ในห้องแชท LINE Bot ที่ซิงค์ฐานข้อมูลเดียวกัน
+            ลูกค้าเลือกดูเมนูประจำวันและเมนูพิเศษของแต่ละร้าน แล้วกดเพิ่มลงตะกร้าพร้อมเลือกรูปแบบจัดส่ง
           </p>
         </div>
         <div>
@@ -289,17 +302,64 @@ export function StorefrontView({
           <p className="text-xs font-mono text-[#068448] mb-2">03</p>
           <h3 className="text-base font-semibold text-[#171918]">แจ้งเตือนแม่ค้าอัตโนมัติ</h3>
           <p className="text-sm text-[#5c635f] mt-1.5 leading-relaxed">
-            ส่งแจ้งเตือนออเดอร์ไปยังเจ้าของร้านทันที พร้อมสรุปยอดขายวันนี้{' '}
-            <button
-              type="button"
-              onClick={onOpenMerchant}
-              className="text-[#068448] underline underline-offset-2 hover:text-[#056b3a] cursor-pointer"
-            >
-              เปิดหน้าจัดการร้านค้า
-            </button>
+            ส่งแจ้งเตือนออเดอร์ไปยังเจ้าของร้านทันที พร้อมให้ลูกค้าแนบสลิปและติดตามสถานะได้ในประวัติออเดอร์
           </p>
         </div>
       </section>
+
+      {/* Shop Static PromptPay QR Modal */}
+      {qrShop && qrShop.promptpayQrUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div
+            className="fixed inset-0 bg-black/40"
+            onClick={() => setQrShop(null)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-sm bg-white border border-[#e4e6e1] rounded-lg shadow-xl p-6 space-y-4 text-center">
+            <div className="flex items-start justify-between gap-2 text-left">
+              <div>
+                <h3 className="text-base font-semibold text-[#171918]">QR PromptPay ร้านค้า</h3>
+                <p className="text-xs text-[#5c635f] mt-0.5">{qrShop.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrShop(null)}
+                className="p-0.5 text-[#5c635f] hover:text-[#171918] cursor-pointer"
+                aria-label="ปิด"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-[#f8f8f6] border border-[#e4e6e1] rounded-lg p-4 flex flex-col items-center gap-2">
+              <img
+                src={`${qrShop.promptpayQrUrl}?pp=${encodeURIComponent(qrShop.promptpayId)}`}
+                alt={`PromptPay QR ${qrShop.name}`}
+                className="w-56 h-56 object-contain bg-white rounded border border-[#e4e6e1] p-2"
+              />
+              <p className="font-mono text-xs text-[#5c635f]">
+                PromptPay: {formatPromptPay(qrShop.promptpayId)}
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2">
+              <a
+                href={qrShop.promptpayQrUrl}
+                download={`promptpay-shop-${qrShop.shopId}.png`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>ดาวน์โหลด QR</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setQrShop(null)}
+                className="px-4 py-2 text-xs font-medium text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                ปิด
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

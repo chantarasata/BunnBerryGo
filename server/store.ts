@@ -375,7 +375,10 @@ export function createShop(
 export function updateShop(
   shopId: string,
   patch: Partial<
-    Pick<Shop, 'name' | 'description' | 'promptpayId' | 'addressText' | 'lat' | 'lng' | 'coverUrl'>
+    Pick<
+      Shop,
+      'name' | 'description' | 'promptpayId' | 'addressText' | 'lat' | 'lng' | 'promptpayQrUrl' | 'coverUrl'
+    >
   >
 ): Shop | null {
   const existing = db.shops[shopId];
@@ -388,6 +391,7 @@ export function updateShop(
     ...(patch.addressText !== undefined ? { addressText: patch.addressText.trim() } : {}),
     ...(typeof patch.lat === 'number' && Number.isFinite(patch.lat) ? { lat: patch.lat } : {}),
     ...(typeof patch.lng === 'number' && Number.isFinite(patch.lng) ? { lng: patch.lng } : {}),
+    ...(patch.promptpayQrUrl !== undefined ? { promptpayQrUrl: patch.promptpayQrUrl } : {}),
     ...(patch.coverUrl !== undefined ? { coverUrl: patch.coverUrl } : {}),
   };
   save();
@@ -421,12 +425,19 @@ export function getAllShops(): Shop[] {
 }
 
 // Menu Items
+function normalizeAvailableDate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
 export function addMenuItem(input: {
   shopId: string;
   name: string;
   price: number;
   photoUrl: string | null;
   type: MenuType;
+  availableDate?: string | null;
   description?: string;
 }): MenuItem {
   const itemId = nanoid(6);
@@ -438,6 +449,7 @@ export function addMenuItem(input: {
     price: Number(input.price),
     photoUrl: input.photoUrl || null,
     type: input.type,
+    availableDate: input.type === 'special' ? normalizeAvailableDate(input.availableDate) : null,
     available: true,
     createdAt: Date.now(),
   };
@@ -453,10 +465,19 @@ export function addMenuItem(input: {
 
 export function updateMenuItem(
   itemId: string,
-  patch: Partial<Pick<MenuItem, 'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'available'>>
+  patch: Partial<
+    Pick<MenuItem, 'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'availableDate' | 'available'>
+  >
 ): MenuItem | null {
   const existing = db.menuItems[itemId];
   if (!existing) return null;
+  const nextType = patch.type !== undefined ? patch.type : existing.type;
+  const nextAvailableDate =
+    nextType !== 'special'
+      ? null
+      : patch.availableDate !== undefined
+      ? normalizeAvailableDate(patch.availableDate)
+      : existing.availableDate ?? null;
   db.menuItems[itemId] = {
     ...existing,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
@@ -464,6 +485,7 @@ export function updateMenuItem(
     ...(patch.price !== undefined ? { price: Number(patch.price) } : {}),
     ...(patch.photoUrl !== undefined ? { photoUrl: patch.photoUrl } : {}),
     ...(patch.type !== undefined ? { type: patch.type } : {}),
+    availableDate: nextAvailableDate,
     ...(patch.available !== undefined ? { available: patch.available } : {}),
   };
   save();

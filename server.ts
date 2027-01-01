@@ -48,10 +48,12 @@ import {
 import {
   QR_DIR,
   generatePromptPayQR,
+  generateShopPromptPayQR,
   isValidPromptPayId,
   sanitizePromptPayId,
 } from './server/qr.ts';
 import {
+  RICH_MENU_IMAGES,
   buildRichMenuSpecs,
   cartFlex,
   menuListFlex,
@@ -791,6 +793,20 @@ async function handleSimulatorEvent(params: {
 }
 
 async function ensureSeedQr() {
+  const shops = getAllShops();
+  for (const shop of shops) {
+    const filename = `shop-${shop.shopId.replace(/[^a-zA-Z0-9_-]/g, '')}.png`;
+    const filePath = path.join(QR_DIR, filename);
+    if ((!shop.promptpayQrUrl || !fs.existsSync(filePath)) && isValidPromptPayId(shop.promptpayId)) {
+      try {
+        const qr = await generateShopPromptPayQR(shop.shopId, shop.promptpayId);
+        updateShop(shop.shopId, { promptpayQrUrl: qr.qrUrl });
+      } catch (err) {
+        console.error('Seed shop QR generation failed:', err);
+      }
+    }
+  }
+
   const existing = getAllOrders();
   for (const order of existing) {
     const filePath = path.join(QR_DIR, `${order.orderId}.png`);
@@ -1107,7 +1123,7 @@ async function startServer() {
     res.json(getAllShops());
   });
 
-  app.post('/api/shops', (req, res) => {
+  app.post('/api/shops', async (req, res) => {
     const {
       ownerUserId = DEFAULT_USER_ID,
       name,
@@ -1140,15 +1156,21 @@ async function startServer() {
     ensureCustomer(cleanOwnerUserId);
     const parsedLat = lat !== undefined ? Number(lat) : undefined;
     const parsedLng = lng !== undefined ? Number(lng) : undefined;
-    const shop = createShop(cleanOwnerUserId, name, cleanPP, description, coverUrl, {
+    let shop = createShop(cleanOwnerUserId, name, cleanPP, description, coverUrl, {
       addressText,
       lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
       lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
     });
+    try {
+      const qr = await generateShopPromptPayQR(shop.shopId, cleanPP);
+      shop = updateShop(shop.shopId, { promptpayQrUrl: qr.qrUrl }) || shop;
+    } catch (err) {
+      console.error('Shop PromptPay QR generation failed:', err);
+    }
     res.status(201).json(shop);
   });
 
-  app.put('/api/shops/:shopId', (req, res) => {
+  app.put('/api/shops/:shopId', async (req, res) => {
     const { userId, name, description, promptpayId, addressText, lat, lng, coverUrl } = req.body as {
       userId?: string;
       name?: string;
@@ -1179,6 +1201,16 @@ async function startServer() {
         return;
       }
     }
+    let nextPromptPayQrUrl: string | undefined;
+    const effectivePP = cleanPP ?? existing.promptpayId;
+    if ((cleanPP && cleanPP !== existing.promptpayId) || !existing.promptpayQrUrl) {
+      try {
+        const qr = await generateShopPromptPayQR(existing.shopId, effectivePP);
+        nextPromptPayQrUrl = qr.qrUrl;
+      } catch (err) {
+        console.error('Shop PromptPay QR regeneration failed:', err);
+      }
+    }
     const parsedLat = lat !== undefined ? Number(lat) : undefined;
     const parsedLng = lng !== undefined ? Number(lng) : undefined;
     const updated = updateShop(req.params.shopId, {
@@ -1188,6 +1220,7 @@ async function startServer() {
       addressText,
       lat: parsedLat !== undefined && Number.isFinite(parsedLat) ? parsedLat : undefined,
       lng: parsedLng !== undefined && Number.isFinite(parsedLng) ? parsedLng : undefined,
+      ...(nextPromptPayQrUrl ? { promptpayQrUrl: nextPromptPayQrUrl } : {}),
       coverUrl,
     });
     if (!updated) {
@@ -1227,13 +1260,14 @@ async function startServer() {
   });
 
   app.post('/api/menu', (req, res) => {
-    const { userId, shopId, name, price, photoUrl, type, description } = req.body as {
+    const { userId, shopId, name, price, photoUrl, type, availableDate, description } = req.body as {
       userId?: string;
       shopId?: string;
       name?: string;
       price?: number;
       photoUrl?: string | null;
       type?: MenuType;
+      availableDate?: string | null;
       description?: string;
     };
     const shop = shopId ? getShopById(shopId) : undefined;
@@ -1263,6 +1297,7 @@ async function startServer() {
       price: parsedPrice,
       photoUrl: photoUrl || null,
       type: type === 'special' ? 'special' : 'daily',
+      availableDate: type === 'special' ? availableDate ?? null : null,
       description,
     });
     res.status(201).json(item);
@@ -1281,6 +1316,7 @@ async function startServer() {
       price?: number;
       photoUrl?: string | null;
       type?: MenuType;
+      availableDate?: string | null;
       available?: boolean;
     };
     if (userId !== undefined) {
@@ -1559,8 +1595,133 @@ async function startServer() {
     const resolvedBaseUrl = status.baseUrl || requestOrigin;
     res.json({
       specs: buildRichMenuSpecs(resolvedBaseUrl),
+      images: RICH_MENU_IMAGES,
       status: { ...status, baseUrl: resolvedBaseUrl },
     });
+  });
+
+  app.get('/api/line/rich-menus/list', async (_req, res) => {
+    const token = process.env.CHANNEL_ACCESS_TOKEN;
+    if (!token || token === 'YOUR_CHANNEL_ACCESS_TOKEN') {
+      res.status(400).json({ error: 'ยังไม่ได้ตั้งค่า CHANNEL_ACCESS_TOKEN' });
+      return;
+    }
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const [listRes, defaultRes] = await Promise.all([
+        fetch('https://api.line.me/v2/bot/richmenu/list', { headers }),
+        fetch('https://api.line.me/v2/bot/user/all/richmenu', { headers }),
+      ]);
+      const listData = (await listRes.json()) as { richmenus?: Array<Record<string, unknown>> };
+      const defaultData = defaultRes.ok
+        ? ((await defaultRes.json()) as { richMenuId?: string })
+        : {};
+      if (!listRes.ok) {
+        res.status(listRes.status).json({ error: 'ไม่สามารถดึงรายการ Rich Menu จาก LINE ได้' });
+        return;
+      }
+      const items = (listData.richmenus || []).map((rm) => ({
+        richMenuId: rm.richMenuId,
+        name: rm.name,
+        chatBarText: rm.chatBarText,
+        size: rm.size,
+        selected: rm.selected,
+        isDefault: rm.richMenuId === defaultData.richMenuId,
+      }));
+      res.json({ defaultRichMenuId: defaultData.richMenuId || null, richMenus: items });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'ดึงรายการ Rich Menu ไม่สำเร็จ',
+      });
+    }
+  });
+
+  app.post('/api/line/rich-menus/apply-customer', async (req, res) => {
+    const token = process.env.CHANNEL_ACCESS_TOKEN;
+    if (!token || token === 'YOUR_CHANNEL_ACCESS_TOKEN') {
+      res.status(400).json({ error: 'ยังไม่ได้ตั้งค่า CHANNEL_ACCESS_TOKEN' });
+      return;
+    }
+    const imagePath = path.resolve(process.cwd(), 'public', 'assets', 'richmenu-customer.jpg');
+    if (!fs.existsSync(imagePath)) {
+      res.status(404).json({ error: 'ไม่พบไฟล์รูปภาพ public/assets/richmenu-customer.jpg' });
+      return;
+    }
+    const setAsDefault = req.body?.setAsDefault !== false;
+    const status = getLineStatus();
+    const requestOrigin = `${req.protocol}://${req.get('host')}`;
+    const resolvedBaseUrl = status.baseUrl || requestOrigin;
+    const spec = buildRichMenuSpecs(resolvedBaseUrl).customerMenu;
+    try {
+      const createRes = await fetch('https://api.line.me/v2/bot/richmenu', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(spec),
+      });
+      const createBody = (await createRes.json()) as { richMenuId?: string; message?: string };
+      if (!createRes.ok || !createBody.richMenuId) {
+        res.status(createRes.status || 500).json({
+          error: createBody.message || 'สร้าง Rich Menu บน LINE ไม่สำเร็จ',
+        });
+        return;
+      }
+      const richMenuId = createBody.richMenuId;
+      const imgBuffer = fs.readFileSync(imagePath);
+      const uploadRes = await fetch(
+        `https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'image/jpeg',
+          },
+          body: imgBuffer,
+        }
+      );
+      if (!uploadRes.ok) {
+        const errText = await uploadRes.text();
+        await fetch(`https://api.line.me/v2/bot/richmenu/${richMenuId}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => undefined);
+        res.status(uploadRes.status || 500).json({
+          error: `อัปโหลดรูปภาพ Rich Menu ไม่สำเร็จ: ${errText}`,
+        });
+        return;
+      }
+
+      if (setAsDefault) {
+        const defaultRes = await fetch(
+          `https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+        if (!defaultRes.ok) {
+          const errText = await defaultRes.text();
+          res.status(defaultRes.status || 500).json({
+            error: `ตั้งเป็น Rich Menu ค่าเริ่มต้นไม่สำเร็จ: ${errText}`,
+          });
+          return;
+        }
+      }
+
+      res.json({
+        ok: true,
+        richMenuId,
+        setAsDefault,
+        imageUrl: RICH_MENU_IMAGES.customerMenu,
+        size: spec.size,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'อัปเดต Rich Menu ไม่สำเร็จ',
+      });
+    }
   });
 
   // Vite dev middleware vs static production serving

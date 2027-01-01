@@ -7,7 +7,11 @@
       "ownerUserId": "demo-user",
       "promptpayId": "0812345678",
       "coverUrl": "/api/uploads/menu_kaprao_moo_1798698765728.jpg",
-      "createdAt": 1798439791244
+      "createdAt": 1798439791244,
+      "lat": 13.7795,
+      "lng": 100.5449,
+      "addressText": "ซอยอารีย์ 2 ถนนพหลโยธิน เขตพญาไท กรุงเทพฯ",
+      "promptpayQrUrl": "/api/qr/shop-shop01.png"
     },
     "shop02": {
       "shopId": "shop02",
@@ -16,7 +20,11 @@
       "ownerUserId": "merchant-02",
       "promptpayId": "0898765432",
       "coverUrl": "/api/uploads/menu_pad_thai_1798698765773.jpg",
-      "createdAt": 1798526191244
+      "createdAt": 1798526191244,
+      "lat": 13.7685,
+      "lng": 100.5385,
+      "addressText": "ถนนพหลโยธิน ใกล้ BTS สนามเป้า เขตพญาไท กรุงเทพฯ",
+      "promptpayQrUrl": "/api/qr/shop-shop02.png"
     }
   },
   "menuItems": {
@@ -85,6 +93,28 @@
       "type": "special",
       "available": true,
       "createdAt": 1798612591244
+    }
+  },
+  "customers": {
+    "demo-user": {
+      "userId": "demo-user",
+      "name": "คุณสมชาย ใจดี",
+      "phone": "0812345678",
+      "defaultAddressId": "addr-seed-1",
+      "addresses": [
+        {
+          "addressId": "addr-seed-1",
+          "label": "บ้าน",
+          "addressText": "88/12 ซอยอารีย์ 4 ถนนพหลโยธิน แขวงพญาไท เขตพญาไท กรุงเทพฯ",
+          "landmark": "ใกล้ BTS อารีย์ ประตูสีขาว",
+          "lat": 13.7796,
+          "lng": 100.5446,
+          "phone": "0812345678",
+          "createdAt": 1798790777913
+        }
+      ],
+      "createdAt": 1798790777913,
+      "updatedAt": 1798790777913
     }
   },
   "userState": {

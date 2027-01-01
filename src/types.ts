@@ -15,6 +15,7 @@ export interface Shop {
   addressText?: string;
   lat?: number;
   lng?: number;
+  promptpayQrUrl?: string | null;
   coverUrl?: string | null;
   createdAt: number;
 }
@@ -27,6 +28,7 @@ export interface MenuItem {
   price: number;
   photoUrl: string | null;
   type: MenuType;
+  availableDate?: string | null;
   available: boolean;
   createdAt: number;
 }

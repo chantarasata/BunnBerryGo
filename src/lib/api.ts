@@ -162,6 +162,7 @@ export const api = {
     name: string;
     price: number;
     type: MenuType;
+    availableDate?: string | null;
     description?: string;
     photoUrl: string | null;
   }) =>
@@ -172,7 +173,9 @@ export const api = {
 
   updateMenuItem: (
     itemId: string,
-    payload: Partial<Pick<MenuItem, 'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'available'>>
+    payload: Partial<
+      Pick<MenuItem, 'name' | 'description' | 'price' | 'photoUrl' | 'type' | 'availableDate' | 'available'>
+    >
   ) =>
     request<MenuItem>(`/api/menu/${itemId}`, {
       method: 'PUT',

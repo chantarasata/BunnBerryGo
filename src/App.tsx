@@ -4,36 +4,34 @@ import type {
   Cart,
   CustomerProfile,
   DeliveryType,
-  LineStatus,
   MenuItem,
-  MerchantNotification,
   Order,
   OrderDeliverySnapshot,
   OrderStatus,
   Shop,
-  UserState,
 } from './types';
 import { api, getActiveUserId } from './lib/api';
 import { StorefrontView } from './components/StorefrontView';
-import { LineSimulatorView } from './components/LineSimulatorView';
 import { MerchantView, type MerchantTab } from './components/MerchantView';
 import { OrdersView } from './components/OrdersView';
 import { CartDrawer } from './components/CartDrawer';
 import { OrderQrModal } from './components/OrderQrModal';
 
-type AppTab = 'storefront' | 'line' | 'merchant' | 'orders';
+type AppTab = 'storefront' | 'merchant' | 'orders';
 
-const NAV_ITEMS: { id: AppTab; label: string }[] = [
+const CUSTOMER_NAV: { id: AppTab; label: string }[] = [
   { id: 'storefront', label: 'สั่งอาหาร' },
-  { id: 'line', label: 'แชท LINE' },
-  { id: 'merchant', label: 'ร้านค้าของฉัน' },
   { id: 'orders', label: 'ประวัติออเดอร์' },
+];
+
+const MERCHANT_NAV: { id: AppTab; label: string }[] = [
+  { id: 'merchant', label: 'ร้านค้าของฉัน' },
 ];
 
 function getInitialTab(): AppTab {
   if (typeof window === 'undefined') return 'storefront';
   const param = new URLSearchParams(window.location.search).get('tab');
-  if (param === 'storefront' || param === 'line' || param === 'merchant' || param === 'orders') {
+  if (param === 'storefront' || param === 'merchant' || param === 'orders') {
     return param;
   }
   return 'storefront';
@@ -65,15 +63,6 @@ export default function App() {
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [notifications, setNotifications] = useState<MerchantNotification[]>([]);
-  const [userState, setUserState] = useState<UserState>({ role: 'customer', step: null, data: {} });
-  const [lineStatus, setLineStatus] = useState<LineStatus>({
-    configured: false,
-    hasAccessToken: false,
-    hasChannelSecret: false,
-    webhookPath: '/webhook',
-    baseUrl: '',
-  });
 
   const [cartOpen, setCartOpen] = useState(getInitialCartOpen);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -100,9 +89,6 @@ export default function App() {
       setMenuItems(data.menuItems);
       setCart(data.cart);
       setOrders(data.orders);
-      setNotifications(data.notifications);
-      setUserState(data.userState);
-      setLineStatus(data.lineStatus);
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลได้');
@@ -196,15 +182,6 @@ export default function App() {
     }
   }
 
-  async function handleMarkNotificationsRead() {
-    try {
-      await api.markNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    } catch {
-      // Ignore silently
-    }
-  }
-
   async function handleSubmitPaymentSlip(orderId: string, dataUrl: string) {
     const updated = await api.submitPaymentSlip(orderId, dataUrl);
     setOrders((prev) => prev.map((o) => (o.orderId === orderId ? updated : o)));
@@ -215,10 +192,8 @@ export default function App() {
     showToast(`แนบสลิปและแจ้งชำระเงินออเดอร์ #${orderId} เรียบร้อยแล้ว`);
   }
 
-  function openQrByOrderId(orderId: string) {
-    const found = orders.find((o) => o.orderId === orderId);
-    if (found) setActiveQrOrder(found);
-  }
+  const isMerchantMode = activeTab === 'merchant';
+  const navItems = isMerchantMode ? MERCHANT_NAV : CUSTOMER_NAV;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8f8f6] text-[#171918]">
@@ -228,15 +203,15 @@ export default function App() {
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={() => setActiveTab('storefront')}
+            onClick={() => setActiveTab(isMerchantMode ? 'merchant' : 'storefront')}
             className="font-display text-lg font-bold tracking-tight text-[#171918] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Bunberry Delivery
           </button>
 
-          {/* Zone 2: 4 Clean Single-Line Nav Links */}
+          {/* Zone 2: Role-specific Single-Line Nav Links */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium" aria-label="เมนูหลัก">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -252,15 +227,19 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <button
-            type="button"
-            onClick={() => setCartOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span className="tabular-nums">{cartCount > 0 ? `ตะกร้า (${cartCount})` : 'ตะกร้า'}</span>
-          </button>
+          {/* Zone 3: Cart Action (Customer Mode Only) */}
+          {!isMerchantMode ? (
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span className="tabular-nums">{cartCount > 0 ? `ตะกร้า (${cartCount})` : 'ตะกร้า'}</span>
+            </button>
+          ) : (
+            <span className="w-1" aria-hidden="true" />
+          )}
         </div>
 
         {/* Compact Mobile Nav Bar */}
@@ -268,7 +247,7 @@ export default function App() {
           className="md:hidden border-t border-[#e4e6e1] px-4 flex items-center gap-5 overflow-x-auto no-scrollbar h-10 text-xs font-medium bg-white"
           aria-label="เมนูหลักมือถือ"
         >
-          {NAV_ITEMS.map((item) => (
+          {navItems.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -318,29 +297,6 @@ export default function App() {
                 menuItems={menuItems}
                 cart={cart}
                 onAddToCart={handleAddToCart}
-                onOpenLineChat={() => setActiveTab('line')}
-                onOpenMerchant={() => setActiveTab('merchant')}
-              />
-            )}
-
-            {activeTab === 'line' && (
-              <LineSimulatorView
-                userState={userState}
-                notifications={notifications}
-                lineStatus={lineStatus}
-                onSyncBackend={loadBootstrap}
-                onSelectOrderQr={openQrByOrderId}
-                onMarkNotificationsRead={handleMarkNotificationsRead}
-                onOpenStorefront={() => setActiveTab('storefront')}
-                onOpenCart={() => {
-                  setActiveTab('storefront');
-                  setCartOpen(true);
-                }}
-                onOpenOrders={() => setActiveTab('orders')}
-                onOpenMerchant={(subTab) => {
-                  if (subTab) setMerchantTab(subTab);
-                  setActiveTab('merchant');
-                }}
               />
             )}
 
@@ -377,23 +333,7 @@ export default function App() {
       {/* Quiet Footer */}
       <footer className="border-t border-[#e4e6e1] bg-white mt-12">
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#5c635f]">
-          <p>Bunberry Delivery · ระบบสั่งอาหารชุมชน &amp; LINE Bot PromptPay</p>
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('line')}
-              className="hover:text-[#171918] cursor-pointer"
-            >
-              แชท LINE จำลอง
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('merchant')}
-              className="hover:text-[#171918] cursor-pointer"
-            >
-              สำหรับร้านค้า
-            </button>
-          </div>
+          <p>Bunberry Delivery · ระบบสั่งอาหารชุมชน &amp; PromptPay</p>
         </div>
       </footer>
 

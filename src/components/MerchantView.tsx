@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
+import { Calendar, Download, ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
 import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
 import { api } from '../lib/api';
 import {
   formatBaht,
   formatPhone,
   formatPromptPay,
+  formatThaiDate,
   formatThaiDateTime,
   isToday,
   menuTypeLabel,
@@ -99,6 +100,7 @@ export function MerchantView({
   const [itemName, setItemName] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemType, setItemType] = useState<MenuType>('daily');
+  const [itemAvailableDate, setItemAvailableDate] = useState('');
   const [itemDesc, setItemDesc] = useState('');
   const [itemPhotoUrl, setItemPhotoUrl] = useState<string | null>(null);
   const [itemError, setItemError] = useState<string | null>(null);
@@ -141,6 +143,7 @@ export function MerchantView({
     setItemName('');
     setItemPrice('');
     setItemType(presetType);
+    setItemAvailableDate('');
     setItemDesc('');
     setItemPhotoUrl(null);
     setItemError(null);
@@ -152,6 +155,7 @@ export function MerchantView({
     setItemName(item.name);
     setItemPrice(String(item.price));
     setItemType(item.type);
+    setItemAvailableDate(item.availableDate || '');
     setItemDesc(item.description || '');
     setItemPhotoUrl(item.photoUrl);
     setItemError(null);
@@ -195,11 +199,13 @@ export function MerchantView({
     }
     setSaving(true);
     try {
+      const availableDatePayload = itemType === 'special' ? itemAvailableDate || null : null;
       if (editingItem) {
         await api.updateMenuItem(editingItem.itemId, {
           name: itemName.trim(),
           price,
           type: itemType,
+          availableDate: availableDatePayload,
           description: itemDesc.trim(),
           photoUrl: itemPhotoUrl,
         });
@@ -209,6 +215,7 @@ export function MerchantView({
           name: itemName.trim(),
           price,
           type: itemType,
+          availableDate: availableDatePayload,
           description: itemDesc.trim(),
           photoUrl: itemPhotoUrl,
         });
@@ -489,14 +496,35 @@ export function MerchantView({
                         return (
                           <tr key={order.orderId} className="hover:bg-[#f8f8f6]/70">
                             <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                              <p className="font-mono font-semibold text-[#171918]">#{order.orderId}</p>
+                              <a
+                                href={`#order-${order.orderId}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  onOpenQr(order);
+                                }}
+                                className="font-mono font-semibold text-[#068448] hover:underline inline-flex items-center gap-1"
+                                title={`ดูรายละเอียดคำสั่งซื้อ #${order.orderId}`}
+                              >
+                                <span>#{order.orderId}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
                               <p className="text-xs text-[#5c635f] mt-0.5">{formatThaiDateTime(order.createdAt)}</p>
                             </td>
                             <td className="py-3.5 px-4 align-top">
                               <ul className="space-y-0.5">
                                 {order.items.map((item) => (
                                   <li key={`${order.orderId}-${item.itemId}`} className="text-[#171918]">
-                                    {item.name} <span className="text-[#5c635f]">x{item.qty}</span>
+                                    <a
+                                      href={`#order-${order.orderId}`}
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        onOpenQr(order);
+                                      }}
+                                      className="hover:text-[#068448] hover:underline"
+                                    >
+                                      {item.name}
+                                    </a>{' '}
+                                    <span className="text-[#5c635f]">x{item.qty}</span>
                                   </li>
                                 ))}
                               </ul>
@@ -516,6 +544,17 @@ export function MerchantView({
                               {order.note && (
                                 <p className="text-xs text-[#5c635f] mt-1">หมายเหตุ: {order.note}</p>
                               )}
+                              <a
+                                href={`#order-${order.orderId}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  onOpenQr(order);
+                                }}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-[#068448] hover:underline mt-1.5"
+                              >
+                                <span>ดูรายละเอียดคำสั่งซื้อ #{order.orderId}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
                             </td>
                             <td className="py-3.5 px-4 align-top max-w-[260px]">
                               {order.delivery ? (
@@ -628,6 +667,16 @@ export function MerchantView({
                       <p className="font-mono text-sm font-semibold text-[#171918] tabular-nums mt-1">
                         {formatBaht(item.price)}
                       </p>
+                      {item.type === 'special' && (
+                        <p className="inline-flex items-center gap-1 text-[11px] text-[#068448] mt-1.5">
+                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span>
+                            {item.availableDate
+                              ? `แสดงวันที่ ${formatThaiDate(item.availableDate)}`
+                              : 'แสดงทุกวัน'}
+                          </span>
+                        </p>
+                      )}
                       <div className="mt-auto pt-4 flex items-center justify-between gap-2 border-t border-[#e4e6e1]">
                         <button
                           type="button"
@@ -702,6 +751,33 @@ export function MerchantView({
                   className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
                 />
               </div>
+              {currentShop.promptpayQrUrl && (
+                <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-lg bg-[#f8f8f6] border border-[#e4e6e1]">
+                  <img
+                    src={`${currentShop.promptpayQrUrl}?pp=${encodeURIComponent(currentShop.promptpayId)}`}
+                    alt={`PromptPay QR ${currentShop.name}`}
+                    className="w-32 h-32 object-contain bg-white rounded border border-[#e4e6e1] p-1.5 shrink-0"
+                  />
+                  <div className="space-y-2 text-center sm:text-left">
+                    <div>
+                      <p className="text-xs font-semibold text-[#171918]">
+                        QR Code รับเงินประจำร้าน (บันทึกแล้ว)
+                      </p>
+                      <p className="text-[11px] text-[#5c635f] mt-0.5 leading-relaxed">
+                        ระบบสร้างอัตโนมัติทันทีที่บันทึก PromptPay ใช้แสดงให้ลูกค้าดูและสแกนจ่ายได้ทันที
+                      </p>
+                    </div>
+                    <a
+                      href={currentShop.promptpayQrUrl}
+                      download={`promptpay-shop-${currentShop.shopId}.png`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f1f2ee]"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#068448]" />
+                      <span>ดาวน์โหลด QR ร้าน (PNG)</span>
+                    </a>
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#171918]">คำอธิบายร้าน (ไม่บังคับ)</label>
                 <textarea
@@ -889,6 +965,31 @@ export function MerchantView({
                 </button>
               ))}
             </div>
+
+            {itemType === 'special' && (
+              <div className="space-y-1.5 p-3 rounded-md bg-[#f8f8f6] border border-[#e4e6e1]">
+                <label className="block text-xs font-medium text-[#171918]">
+                  วันที่แสดงเมนูพิเศษบนหน้าเว็บ (เว้นว่าง = แสดงทุกวัน)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    value={itemAvailableDate}
+                    onChange={(e) => setItemAvailableDate(e.target.value)}
+                    className="flex-1 rounded-md border border-[#e4e6e1] bg-white px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+                  />
+                  {itemAvailableDate && (
+                    <button
+                      type="button"
+                      onClick={() => setItemAvailableDate('')}
+                      className="px-3 py-2 text-xs font-medium text-[#5c635f] bg-white border border-[#e4e6e1] rounded-md hover:text-[#171918] cursor-pointer whitespace-nowrap"
+                    >
+                      แสดงทุกวัน
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#171918]">ชื่อเมนู</label>

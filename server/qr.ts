@@ -73,3 +73,44 @@ export async function generatePromptPayQR(
     filePath,
   };
 }
+
+export async function generateShopPromptPayQR(
+  shopId: string,
+  promptpayId: string
+): Promise<{ payload: string; qrUrl: string; qrDataUrl: string; filePath: string }> {
+  const cleanId = sanitizePromptPayId(promptpayId);
+  const payload = generatePayload(cleanId, {});
+
+  if (!fs.existsSync(QR_DIR)) {
+    fs.mkdirSync(QR_DIR, { recursive: true });
+  }
+
+  const safeShopId = shopId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const filename = `shop-${safeShopId}.png`;
+  const filePath = path.join(QR_DIR, filename);
+
+  await QRCode.toFile(filePath, payload, {
+    width: 500,
+    margin: 2,
+    color: {
+      dark: '#111827',
+      light: '#FFFFFF',
+    },
+  });
+
+  const qrDataUrl = await QRCode.toDataURL(payload, {
+    width: 500,
+    margin: 2,
+    color: {
+      dark: '#111827',
+      light: '#FFFFFF',
+    },
+  });
+
+  return {
+    payload,
+    qrUrl: `/api/qr/${filename}`,
+    qrDataUrl,
+    filePath,
+  };
+}
