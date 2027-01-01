@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, ExternalLink, ImagePlus, MapPin, ReceiptText, Trash2, X } from 'lucide-react';
 import type { Order } from '../types';
 import {
   formatBaht,
@@ -24,6 +24,7 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
   const [slipError, setSlipError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const slipSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSlipDataUrl(null);
@@ -66,7 +67,8 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
   async function handleConfirmPayment() {
     if (!order || !onSubmitPaymentSlip) return;
     if (!slipDataUrl) {
-      setSlipError('กรุณาเลือกรูปสลิปโอนเงินก่อนกดแจ้งชำระเงิน');
+      setSlipError('กรุณาแนบรูปสลิปโอนเงินด้วยครับ ก่อนกดแจ้งชำระเงิน');
+      slipSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     setSlipError(null);
@@ -174,7 +176,7 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
 
           {/* 2. Payment Slip Upload (when pending payment) */}
           {order.status === 'pending_payment' && onSubmitPaymentSlip && (
-            <div className="space-y-2.5">
+            <div ref={slipSectionRef} className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-[#171918]">
                   แนบสลิปโอนเงิน <span className="text-red-600">*</span>
@@ -226,10 +228,14 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-5 px-4 border border-dashed border-[#068448]/60 bg-[#f6fbf8] rounded-md flex flex-col items-center justify-center gap-1.5 text-center hover:bg-[#eaf5ef] transition-colors cursor-pointer"
+                  className={`w-full py-5 px-4 border-2 border-dashed rounded-md flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer ${
+                    slipError
+                      ? 'border-red-500 bg-red-50 hover:bg-red-100/70'
+                      : 'border-[#068448]/60 bg-[#f6fbf8] hover:bg-[#eaf5ef]'
+                  }`}
                 >
-                  <ImagePlus className="w-5 h-5 text-[#068448]" />
-                  <span className="text-xs font-medium text-[#068448]">
+                  <ImagePlus className={`w-5 h-5 ${slipError ? 'text-red-600' : 'text-[#068448]'}`} />
+                  <span className={`text-xs font-medium ${slipError ? 'text-red-700' : 'text-[#068448]'}`}>
                     เลือกรูปสลิปโอนเงินจากเครื่อง
                   </span>
                   <span className="text-[11px] text-[#5c635f]">
@@ -239,9 +245,13 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
               )}
 
               {slipError && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
-                  {slipError}
-                </p>
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{slipError}</span>
+                </div>
               )}
             </div>
           )}
@@ -361,7 +371,16 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
 
         {/* Actions */}
         {order.status === 'pending_payment' && onSubmitPaymentSlip && (
-          <div className="px-4 sm:px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#e4e6e1] bg-[#f8f8f6] shrink-0">
+          <div className="px-4 sm:px-6 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#e4e6e1] bg-[#f8f8f6] space-y-2.5 shrink-0">
+            {slipError && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{slipError}</span>
+              </div>
+            )}
             <button
               type="button"
               disabled={submitting}

@@ -398,7 +398,8 @@ export function orderSummaryFlex(
               url: heroUrl,
               size: 'full' as const,
               aspectRatio: '1:1' as const,
-              aspectMode: 'cover' as const,
+              aspectMode: 'fit' as const,
+              backgroundColor: '#FFFFFF',
             },
             styles: {
               header: {
@@ -456,7 +457,7 @@ export function orderSummaryFlex(
                   height: 'sm' as const,
                   action: {
                     type: 'uri' as const,
-                    label: 'ดูประวัติออเดอร์ / แนบสลิป',
+                    label: 'แจ้งการชำระเงิน/แนบสลิป',
                     uri: `${cleanBase}/?tab=orders`,
                   },
                 },
