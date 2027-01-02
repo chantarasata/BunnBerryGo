@@ -12,7 +12,10 @@ import type {
   Rider,
   SavedAddress,
   Shop,
+  SubscriptionConfig,
+  SubscriptionPayment,
   UserState,
+  AdminOverview,
 } from '../types';
 
 export const DEFAULT_USER_ID = 'demo-user';
@@ -369,4 +372,92 @@ export const api = {
     request<{ specs: Record<string, unknown>; status: { configured: boolean; webhookPath: string; baseUrl: string } }>(
       '/api/line/rich-menus'
     ),
+
+  getSubscriptionConfig: () => request<SubscriptionConfig>('/api/subscription/config'),
+
+  submitSubscriptionPayment: (shopId: string, slipDataUrl: string, note?: string) =>
+    request<{ payment: SubscriptionPayment; shop: Shop | null; message: string }>(
+      `/api/shops/${encodeURIComponent(shopId)}/subscription/pay`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: getActiveUserId(),
+          slipDataUrl,
+          note: note || '',
+        }),
+      }
+    ),
+
+  adminStatus: (token?: string | null) =>
+    request<{ configured: boolean; authenticated: boolean }>('/api/admin/status', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
+
+  adminSetup: (passcode: string) =>
+    request<{ token: string }>('/api/admin/setup', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  adminLogin: (passcode: string) =>
+    request<{ token: string }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  adminLogout: (token: string) =>
+    request<{ ok: boolean }>('/api/admin/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  adminOverview: (token: string) =>
+    request<AdminOverview>('/api/admin/overview', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  adminUpdateConfig: (
+    token: string,
+    payload: Partial<Pick<SubscriptionConfig, 'monthlyFee' | 'trialDays' | 'promptpayId' | 'bankNote'>>
+  ) =>
+    request<SubscriptionConfig>('/api/admin/config', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  adminApprovePayment: (token: string, paymentId: string, days = 30) =>
+    request<{ payment: SubscriptionPayment; shop: Shop | null }>(
+      `/api/admin/payments/${encodeURIComponent(paymentId)}/approve`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ days }),
+      }
+    ),
+
+  adminRejectPayment: (token: string, paymentId: string, reason?: string) =>
+    request<{ payment: SubscriptionPayment; shop: Shop | null }>(
+      `/api/admin/payments/${encodeURIComponent(paymentId)}/reject`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason: reason || '' }),
+      }
+    ),
+
+  adminSetShopLock: (token: string, shopId: string, locked: boolean, reason?: string) =>
+    request<Shop>(`/api/admin/shops/${encodeURIComponent(shopId)}/lock`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ locked, reason: reason || '' }),
+    }),
+
+  adminExtendShop: (token: string, shopId: string, days = 30) =>
+    request<Shop>(`/api/admin/shops/${encodeURIComponent(shopId)}/extend`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ days }),
+    }),
 };
+

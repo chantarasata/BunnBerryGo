@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
@@ -17,6 +18,7 @@ import {
   clearState,
   createRider,
   createShop,
+  createSubscriptionPayment,
   deleteCustomerAddress,
   deleteMenuItem,
   deletePendingProofImage,
@@ -26,10 +28,12 @@ import {
   findLineUidByPhone,
   findRidersByInviteOrPhone,
   getActiveDeliveriesByRiderLineUid,
+  getAdminConfig,
   getAllMenuItems,
   getAllOrders,
   getAllRiders,
   getAllShops,
+  getAllSubscriptionPayments,
   getCart,
   getCustomerByUserId,
   getMenuByShop,
@@ -39,6 +43,7 @@ import {
   getOrderHistoryByCustomer,
   getOrdersByCustomerUserId,
   getPendingProofImage,
+  getPublicSubscriptionConfig,
   getRiderById,
   getRiderMessageRef,
   getRiderPendingOrder,
@@ -46,6 +51,7 @@ import {
   getShopById,
   getShopsByOwner,
   getState,
+  getSubscriptionPaymentById,
   getTodayOrdersByShop,
   isValidLineUserId,
   markAllNotificationsRead,
@@ -55,14 +61,18 @@ import {
   sanitizeLineUserId,
   saveOrder,
   savePendingProofImage,
+  setAdminPasscodeHash,
   setRiderPendingOrder,
   setState,
+  updateAdminConfig,
   updateCartQty,
   updateCustomerAddress,
   updateMenuItem,
   updateOrderStatus,
   updateRider,
   updateShop,
+  updateShopSubscription,
+  updateSubscriptionPayment,
   upsertCustomer,
 } from './server/store.ts';
 import {
@@ -110,6 +120,10 @@ import {
   isValidTimeHHMM,
   sanitizeOpenDays,
 } from './src/lib/shopHours.ts';
+import {
+  MS_PER_DAY,
+  getShopSubscriptionState,
+} from './src/lib/subscription.ts';
 import type {
   LineQuickReplyItem,
   LineSimMessage,
@@ -165,6 +179,109 @@ const LINE_UID_REQUIRED_MSG =
 
 function isRealLineUid(raw?: string | null): boolean {
   return Boolean(raw && /^U[0-9a-f]{16,}$/i.test(String(raw).trim()));
+}
+
+// System Admin Auth Helpers (process.env.ADMIN_PASSCODE overrides first-run claimed scrypt hash)
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const adminSessions = new Map<string, number>();
+
+function hashPasscodeScrypt(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasscodeScrypt(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function verifyEnvPasscode(password: string, envPasscode: string): boolean {
+  const a = crypto.createHash('sha256').update(password).digest();
+  const b = crypto.createHash('sha256').update(envPasscode).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function isAdminConfigured(): boolean {
+  const envPass = String(process.env.ADMIN_PASSCODE || '').trim();
+  if (envPass) return true;
+  return Boolean(getAdminConfig().passcodeHash);
+}
+
+function verifyAdminPassword(password: string): boolean {
+  const clean = String(password || '');
+  if (!clean) return false;
+  const envPass = String(process.env.ADMIN_PASSCODE || '').trim();
+  if (envPass) {
+    return verifyEnvPasscode(clean, envPass);
+  }
+  const storedHash = getAdminConfig().passcodeHash;
+  if (!storedHash) return false;
+  return verifyPasscodeScrypt(clean, storedHash);
+}
+
+function createAdminSessionToken(): string {
+  const now = Date.now();
+  for (const [k, exp] of adminSessions.entries()) {
+    if (now > exp) adminSessions.delete(k);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  adminSessions.set(token, now + ADMIN_SESSION_TTL_MS);
+  return token;
+}
+
+function readBearerToken(req: express.Request): string | null {
+  const header = String(req.headers.authorization || '').trim();
+  const match = header.match(/^Bearer\s+([a-f0-9]{32,128})$/i);
+  return match ? match[1] : null;
+}
+
+function requireAdminAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const token = readBearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'กรุณาเข้าสู่ระบบแอดมินก่อนใช้งาน' });
+    return;
+  }
+  const expiresAt = adminSessions.get(token);
+  if (!expiresAt || Date.now() > expiresAt) {
+    if (expiresAt) adminSessions.delete(token);
+    res.status(401).json({ error: 'เซสชันแอดมินหมดอายุ กรุณาเข้าสู่ระบบใหม่' });
+    return;
+  }
+  next();
+}
+
+function checkShopLockedMessage(shop: {
+  createdAt: number;
+  trialEndsAt?: number;
+  subscriptionPaidUntil?: number | null;
+  subscriptionStatus?: 'trial' | 'active' | 'pending_approval' | 'expired' | 'locked';
+  adminLocked?: boolean;
+  adminLockReason?: string | null;
+}): string | null {
+  const state = getShopSubscriptionState(shop);
+  if (!state.isLocked) return null;
+  if (state.status === 'locked') {
+    return `ร้านค้าถูกระงับโดยแอดมิน: ${state.description}`;
+  }
+  if (state.status === 'pending_approval') {
+    return 'ร้านค้าถูกล็อคชั่วคราวระหว่างรอแอดมินตรวจสอบการชำระค่าบริการรายเดือน';
+  }
+  return 'ครบกำหนดทดลองใช้ฟรี 7 วัน หรือหมดอายุรอบบิลรายเดือนแล้ว กรุณาชำระค่าบริการและรอแอดมินอนุมัติเพื่อปลดล็อค';
 }
 
 let cachedLineChatUrl: string | null = null;
@@ -547,6 +664,10 @@ async function performCheckout(
   const shop = getShopById(cart.shopId);
   if (!shop) {
     throw new Error('ไม่พบร้านค้าในระบบ');
+  }
+  const lockMsg = checkShopLockedMessage(shop);
+  if (lockMsg) {
+    throw new Error('ร้านค้านี้ปิดให้บริการชั่วคราว (ครบกำหนดต่ออายุหรือรอแอดมินอนุมัติ)');
   }
   if (!shop.promptpayId || !isValidPromptPayId(shop.promptpayId)) {
     throw new Error('ร้านนี้ยังไม่ได้ตั้งค่า PromptPay กรุณาติดต่อร้านค้า');
@@ -1767,7 +1888,12 @@ async function startServer() {
       res.status(400).json({ error: 'Invalid QR filename' });
       return;
     }
-    const filePath = path.join(QR_DIR, safeName);
+    const baseDir = path.resolve(QR_DIR);
+    const filePath = path.resolve(baseDir, safeName);
+    if (!filePath.startsWith(baseDir + path.sep)) {
+      res.status(400).json({ error: 'Invalid QR path' });
+      return;
+    }
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'QR code not found' });
       return;
@@ -1783,14 +1909,19 @@ async function startServer() {
     res.sendFile(filePath);
   });
 
-  // Serve uploaded menu photos safely
+  // Serve uploaded menu/proof/slip photos safely
   app.get('/api/uploads/:filename', (req, res) => {
     const safeName = path.basename(req.params.filename);
     if (!/^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i.test(safeName)) {
       res.status(400).json({ error: 'Invalid filename' });
       return;
     }
-    const filePath = path.join(UPLOADS_DIR, safeName);
+    const baseDir = path.resolve(UPLOADS_DIR);
+    const filePath = path.resolve(baseDir, safeName);
+    if (!filePath.startsWith(baseDir + path.sep)) {
+      res.status(400).json({ error: 'Invalid path' });
+      return;
+    }
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'Image not found' });
       return;
@@ -1872,7 +2003,356 @@ async function startServer() {
         lineChatUrl,
         lineBasicId,
       },
+      subscriptionConfig: getPublicSubscriptionConfig(),
     });
+  });
+
+  // Subscription Config & Merchant Monthly Payment Slip Submission
+  app.get('/api/subscription/config', (_req, res) => {
+    res.json(getPublicSubscriptionConfig());
+  });
+
+  app.post('/api/shops/:shopId/subscription/pay', (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    const { userId, slipDataUrl, note } = req.body as {
+      userId?: string;
+      slipDataUrl?: string;
+      note?: string;
+    };
+    const cleanUserId = sanitizeLineUserId(userId || '');
+    if (!cleanUserId || shop.ownerUserId !== cleanUserId) {
+      res.status(403).json({ error: 'ไม่มีสิทธิ์ส่งหลักฐานการชำระเงินสำหรับร้านนี้' });
+      return;
+    }
+    if (!slipDataUrl || typeof slipDataUrl !== 'string') {
+      res.status(400).json({ error: 'กรุณาแนบรูปสลิปการโอนเงินค่าบริการรายเดือน' });
+      return;
+    }
+    const match = slipDataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      res.status(400).json({ error: 'รองรับเฉพาะไฟล์รูปสลิป PNG, JPG หรือ WEBP เท่านั้น' });
+      return;
+    }
+    const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      res.status(400).json({ error: 'ขนาดไฟล์รูปสลิปต้องไม่เกิน 5 MB' });
+      return;
+    }
+    const safeShopId = shop.shopId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const filename = `subslip-${safeShopId}-${nanoid(6)}.${ext}`;
+    const baseDir = path.resolve(UPLOADS_DIR);
+    const outPath = path.resolve(baseDir, filename);
+    if (!outPath.startsWith(baseDir + path.sep)) {
+      res.status(400).json({ error: 'เส้นทางไฟล์ไม่ถูกต้อง' });
+      return;
+    }
+    fs.writeFileSync(outPath, buffer);
+
+    const cfg = getPublicSubscriptionConfig();
+    const payment = createSubscriptionPayment({
+      shopId: shop.shopId,
+      shopName: shop.name,
+      ownerUserId: shop.ownerUserId,
+      amount: cfg.monthlyFee,
+      slipUrl: `/api/uploads/${filename}`,
+      note: typeof note === 'string' ? note.slice(0, 200) : '',
+    });
+
+    res.status(201).json({
+      payment,
+      shop: getShopById(shop.shopId),
+      message: 'ส่งสลิปค่าบริการรายเดือนเรียบร้อยแล้ว กรุณารอแอดมินระบบตรวจสอบและอนุมัติ',
+    });
+  });
+
+  // System Admin Auth & Console Routes
+  app.get('/api/admin/status', (req, res) => {
+    const token = readBearerToken(req);
+    const exp = token ? adminSessions.get(token) : undefined;
+    const authenticated = Boolean(exp && Date.now() <= exp);
+    res.json({
+      configured: isAdminConfigured(),
+      authenticated,
+    });
+  });
+
+  app.post('/api/admin/setup', (req, res) => {
+    if (isAdminConfigured()) {
+      res.status(409).json({ error: 'รหัสผ่านแอดมินถูกตั้งค่าไว้แล้ว กรุณาเข้าสู่ระบบตามปกติ' });
+      return;
+    }
+    const { passcode } = req.body as { passcode?: string };
+    const clean = String(passcode || '');
+    if (clean.length < 6) {
+      res.status(400).json({ error: 'กรุณาตั้งรหัสผ่านแอดมินอย่างน้อย 6 ตัวอักษร' });
+      return;
+    }
+    setAdminPasscodeHash(hashPasscodeScrypt(clean));
+    const token = createAdminSessionToken();
+    res.status(201).json({ token });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    if (!isAdminConfigured()) {
+      res.status(400).json({ error: 'กรุณาตั้งค่ารหัสผ่านแอดมินระบบก่อนเข้าสู่ระบบ' });
+      return;
+    }
+    const { passcode } = req.body as { passcode?: string };
+    if (!verifyAdminPassword(String(passcode || ''))) {
+      res.status(401).json({ error: 'รหัสผ่านแอดมินไม่ถูกต้อง' });
+      return;
+    }
+    const token = createAdminSessionToken();
+    res.json({ token });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    const token = readBearerToken(req);
+    if (token) adminSessions.delete(token);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/overview', requireAdminAuth, (_req, res) => {
+    const shops = getAllShops().map((s) => {
+      const owner = getCustomerByUserId(s.ownerUserId);
+      return {
+        ...s,
+        ownerName: owner?.name || '',
+        ownerPhone: owner?.phone || '',
+      };
+    });
+    const payments = getAllSubscriptionPayments();
+    const now = Date.now();
+    let lockedShops = 0;
+    let activeShops = 0;
+    let trialShops = 0;
+    for (const s of shops) {
+      const st = getShopSubscriptionState(s, now);
+      if (st.isLocked) lockedShops += 1;
+      else if (st.paidUntil && st.paidUntil > now) activeShops += 1;
+      else trialShops += 1;
+    }
+    res.json({
+      config: getPublicSubscriptionConfig(),
+      shops,
+      payments,
+      stats: {
+        totalShops: shops.length,
+        pendingPayments: payments.filter((p) => p.status === 'pending').length,
+        lockedShops,
+        activeShops,
+        trialShops,
+      },
+    });
+  });
+
+  app.put('/api/admin/config', requireAdminAuth, async (req, res) => {
+    const { monthlyFee, trialDays, promptpayId, bankNote } = req.body as {
+      monthlyFee?: number;
+      trialDays?: number;
+      promptpayId?: string;
+      bankNote?: string;
+    };
+    const patch: {
+      monthlyFee?: number;
+      trialDays?: number;
+      promptpayId?: string;
+      promptpayQrUrl?: string | null;
+      bankNote?: string;
+    } = {};
+    if (monthlyFee !== undefined) {
+      const fee = Number(monthlyFee);
+      if (!Number.isFinite(fee) || fee <= 0 || fee > 100000) {
+        res.status(400).json({ error: 'กรุณาระบุค่าบริการรายเดือนที่ถูกต้อง' });
+        return;
+      }
+      patch.monthlyFee = fee;
+    }
+    if (trialDays !== undefined) {
+      const days = Math.floor(Number(trialDays));
+      if (!Number.isFinite(days) || days < 1 || days > 90) {
+        res.status(400).json({ error: 'กรุณาระบุจำนวนวันทดลองใช้ระหว่าง 1 - 90 วัน' });
+        return;
+      }
+      patch.trialDays = days;
+    }
+    if (promptpayId !== undefined) {
+      const trimmed = String(promptpayId || '').trim();
+      if (!trimmed) {
+        patch.promptpayId = '';
+        patch.promptpayQrUrl = null;
+      } else {
+        const cleanPP = sanitizePromptPayId(trimmed);
+        if (!isValidPromptPayId(cleanPP)) {
+          res.status(400).json({ error: 'กรุณาระบุเบอร์ PromptPay 10 หลัก หรือเลขบัตรประชาชน 13 หลัก' });
+          return;
+        }
+        patch.promptpayId = cleanPP;
+        try {
+          const qr = await generateShopPromptPayQR('platform-admin', cleanPP);
+          patch.promptpayQrUrl = qr.qrUrl;
+        } catch (err) {
+          console.error('Admin PromptPay QR generation failed:', err);
+        }
+      }
+    }
+    if (bankNote !== undefined) {
+      patch.bankNote = String(bankNote || '').slice(0, 300);
+    }
+    const updated = updateAdminConfig(patch);
+    res.json(updated);
+  });
+
+  app.post('/api/admin/payments/:paymentId/approve', requireAdminAuth, async (req, res) => {
+    const payment = getSubscriptionPaymentById(req.params.paymentId);
+    if (!payment) {
+      res.status(404).json({ error: 'ไม่พบรายการแจ้งชำระเงินนี้' });
+      return;
+    }
+    if (payment.status !== 'pending') {
+      res.status(400).json({ error: 'รายการนี้ได้รับการตรวจสอบไปแล้ว' });
+      return;
+    }
+    const shop = getShopById(payment.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้าที่ผูกกับรายการนี้' });
+      return;
+    }
+    const rawDays = Number((req.body as { days?: number } | undefined)?.days ?? 30);
+    const daysToAdd = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 365 ? Math.floor(rawDays) : 30;
+    const now = Date.now();
+    const baseTime =
+      typeof shop.subscriptionPaidUntil === 'number' && shop.subscriptionPaidUntil > now
+        ? shop.subscriptionPaidUntil
+        : now;
+    const nextPaidUntil = baseTime + daysToAdd * MS_PER_DAY;
+
+    updateSubscriptionPayment(payment.paymentId, {
+      status: 'approved',
+      reviewedAt: now,
+      rejectReason: null,
+    });
+    const updatedShop = updateShopSubscription(shop.shopId, {
+      subscriptionStatus: 'active',
+      subscriptionPaidUntil: nextPaidUntil,
+      adminLocked: false,
+      adminLockReason: null,
+    });
+    const dateStr = new Date(nextPaidUntil).toLocaleDateString('th-TH', {
+      day: 'numeric',
+      month: 'short',
+      year: '2-digit',
+    });
+    void pushMerchantText(
+      shop.ownerUserId,
+      `แอดมินอนุมัติการชำระค่าบริการรายเดือนสำหรับร้าน ${shop.name} เรียบร้อยแล้ว (+${daysToAdd} วัน) เปิดใช้งานได้ถึง ${dateStr}`
+    );
+    res.json({ payment: getSubscriptionPaymentById(payment.paymentId), shop: updatedShop });
+  });
+
+  app.post('/api/admin/payments/:paymentId/reject', requireAdminAuth, async (req, res) => {
+    const payment = getSubscriptionPaymentById(req.params.paymentId);
+    if (!payment) {
+      res.status(404).json({ error: 'ไม่พบรายการแจ้งชำระเงินนี้' });
+      return;
+    }
+    if (payment.status !== 'pending') {
+      res.status(400).json({ error: 'รายการนี้ได้รับการตรวจสอบไปแล้ว' });
+      return;
+    }
+    const reason = String((req.body as { reason?: string } | undefined)?.reason || '')
+      .trim()
+      .slice(0, 200);
+    const now = Date.now();
+    updateSubscriptionPayment(payment.paymentId, {
+      status: 'rejected',
+      reviewedAt: now,
+      rejectReason: reason || null,
+    });
+    const shop = getShopById(payment.shopId);
+    let updatedShop = shop || null;
+    if (shop) {
+      const nextStatus =
+        typeof shop.subscriptionPaidUntil === 'number' && shop.subscriptionPaidUntil > now
+          ? 'active'
+          : typeof shop.trialEndsAt === 'number' && shop.trialEndsAt > now
+          ? 'trial'
+          : 'expired';
+      updatedShop = updateShopSubscription(shop.shopId, { subscriptionStatus: nextStatus });
+      void pushMerchantText(
+        shop.ownerUserId,
+        `การแจ้งชำระค่าบริการรายเดือนสำหรับร้าน ${shop.name} ไม่ผ่านการตรวจสอบ${reason ? ` เหตุผล: ${reason}` : ''} กรุณาแนบสลิปใหม่อีกครั้ง`
+      );
+    }
+    res.json({ payment: getSubscriptionPaymentById(payment.paymentId), shop: updatedShop });
+  });
+
+  app.post('/api/admin/shops/:shopId/lock', requireAdminAuth, async (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    const { locked, reason } = req.body as { locked?: boolean; reason?: string };
+    const nextLocked = Boolean(locked);
+    const cleanReason = String(reason || '').trim().slice(0, 200);
+    const now = Date.now();
+    const nextStatus = nextLocked
+      ? 'locked'
+      : typeof shop.subscriptionPaidUntil === 'number' && shop.subscriptionPaidUntil > now
+      ? 'active'
+      : typeof shop.trialEndsAt === 'number' && shop.trialEndsAt > now
+      ? 'trial'
+      : 'expired';
+    const updatedShop = updateShopSubscription(shop.shopId, {
+      adminLocked: nextLocked,
+      adminLockReason: nextLocked ? cleanReason || null : null,
+      subscriptionStatus: nextStatus,
+    });
+    void pushMerchantText(
+      shop.ownerUserId,
+      nextLocked
+        ? `ร้าน ${shop.name} ถูกระงับการใช้งานโดยแอดมินระบบ${cleanReason ? ` เหตุผล: ${cleanReason}` : ''}`
+        : `ร้าน ${shop.name} ได้รับการปลดล็อคโดยแอดมินระบบเรียบร้อยแล้ว`
+    );
+    res.json(updatedShop);
+  });
+
+  app.post('/api/admin/shops/:shopId/extend', requireAdminAuth, async (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    const rawDays = Number((req.body as { days?: number } | undefined)?.days ?? 30);
+    const daysToAdd = Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 365 ? Math.floor(rawDays) : 30;
+    const now = Date.now();
+    const baseTime =
+      typeof shop.subscriptionPaidUntil === 'number' && shop.subscriptionPaidUntil > now
+        ? shop.subscriptionPaidUntil
+        : now;
+    const nextPaidUntil = baseTime + daysToAdd * MS_PER_DAY;
+    const updatedShop = updateShopSubscription(shop.shopId, {
+      subscriptionStatus: 'active',
+      subscriptionPaidUntil: nextPaidUntil,
+      adminLocked: false,
+      adminLockReason: null,
+    });
+    const dateStr = new Date(nextPaidUntil).toLocaleDateString('th-TH', {
+      day: 'numeric',
+      month: 'short',
+      year: '2-digit',
+    });
+    void pushMerchantText(
+      shop.ownerUserId,
+      `แอดมินต่ออายุการใช้งานร้าน ${shop.name} เพิ่ม +${daysToAdd} วัน เรียบร้อยแล้ว (ใช้งานได้ถึง ${dateStr})`
+    );
+    res.json(updatedShop);
   });
 
   // Customers (keyed silently by LINE UID / userId) & Saved Delivery Addresses
@@ -2172,6 +2652,11 @@ async function startServer() {
         return;
       }
     }
+    const lockMsg = checkShopLockedMessage(existing);
+    if (lockMsg) {
+      res.status(403).json({ error: lockMsg });
+      return;
+    }
     const nextAllowPreorder =
       allowPreorder !== undefined ? Boolean(allowPreorder) : existing.allowPreorder !== false;
     const nextAllowInstant =
@@ -2310,6 +2795,11 @@ async function startServer() {
         return;
       }
     }
+    const lockMsg = checkShopLockedMessage(shop);
+    if (lockMsg) {
+      res.status(403).json({ error: lockMsg });
+      return;
+    }
     if (!name || !name.trim()) {
       res.status(400).json({ error: 'กรุณาระบุชื่อเมนู' });
       return;
@@ -2349,11 +2839,18 @@ async function startServer() {
       availableDays?: number[];
       available?: boolean;
     };
+    const itemShop = getShopById(existingItem.shopId);
     if (userId !== undefined) {
-      const shop = getShopById(existingItem.shopId);
       const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
-      if (!shop || shop.ownerUserId !== cleanUserId) {
+      if (!itemShop || itemShop.ownerUserId !== cleanUserId) {
         res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไขเมนูนี้' });
+        return;
+      }
+    }
+    if (itemShop) {
+      const lockMsg = checkShopLockedMessage(itemShop);
+      if (lockMsg) {
+        res.status(403).json({ error: lockMsg });
         return;
       }
     }
@@ -2372,11 +2869,18 @@ async function startServer() {
       return;
     }
     const rawUserId = req.query.userId ?? (req.body as { userId?: string } | undefined)?.userId;
+    const delShop = getShopById(existingItem.shopId);
     if (rawUserId !== undefined) {
-      const shop = getShopById(existingItem.shopId);
       const cleanUserId = sanitizeLineUserId(String(rawUserId)) || DEFAULT_USER_ID;
-      if (!shop || shop.ownerUserId !== cleanUserId) {
+      if (!delShop || delShop.ownerUserId !== cleanUserId) {
         res.status(403).json({ error: 'ไม่มีสิทธิ์ลบเมนูนี้' });
+        return;
+      }
+    }
+    if (delShop) {
+      const lockMsg = checkShopLockedMessage(delShop);
+      if (lockMsg) {
+        res.status(403).json({ error: lockMsg });
         return;
       }
     }
@@ -2409,6 +2913,14 @@ async function startServer() {
     if (!item) {
       res.status(404).json({ error: 'ไม่พบเมนูที่เลือก' });
       return;
+    }
+    const targetShop = getShopById(item.shopId);
+    if (targetShop) {
+      const lockMsg = checkShopLockedMessage(targetShop);
+      if (lockMsg) {
+        res.status(403).json({ error: 'ร้านค้านี้ปิดให้บริการชั่วคราว (ครบกำหนดต่ออายุหรือรอแอดมินอนุมัติ)' });
+        return;
+      }
     }
     const cart = addToCart(cleanUid, item.shopId, item, Number(qty));
     res.json(cart);
@@ -2528,6 +3040,11 @@ async function startServer() {
         return;
       }
     }
+    const lockMsg = checkShopLockedMessage(shop);
+    if (lockMsg) {
+      res.status(403).json({ error: lockMsg });
+      return;
+    }
     const cleanName = String(name || '').trim();
     const cleanPhone = normalizePhoneDigits(phone);
     if (!cleanName) {
@@ -2581,6 +3098,11 @@ async function startServer() {
         res.status(403).json({ error: 'ไม่มีสิทธิ์จัดการไรเดอร์ของร้านนี้' });
         return;
       }
+    }
+    const lockMsg = checkShopLockedMessage(shop);
+    if (lockMsg) {
+      res.status(403).json({ error: lockMsg });
+      return;
     }
 
     let nextRider = rider;
@@ -2653,6 +3175,11 @@ async function startServer() {
         return;
       }
     }
+    const lockMsg = checkShopLockedMessage(shop);
+    if (lockMsg) {
+      res.status(403).json({ error: lockMsg });
+      return;
+    }
     const rider = riderId ? getRiderById(riderId) : undefined;
     if (!rider || rider.shopId !== shop.shopId) {
       res.status(404).json({ error: 'ไม่พบไรเดอร์ที่เลือกในร้านนี้' });
@@ -2718,11 +3245,18 @@ async function startServer() {
       res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
       return;
     }
+    const statusShop = getShopById(existingOrder.shopId);
     if (userId !== undefined) {
-      const shop = getShopById(existingOrder.shopId);
       const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
-      if (!shop || shop.ownerUserId !== cleanUserId) {
+      if (!statusShop || statusShop.ownerUserId !== cleanUserId) {
         res.status(403).json({ error: 'ไม่มีสิทธิ์อัปเดตออเดอร์ของร้านค้านี้' });
+        return;
+      }
+    }
+    if (statusShop) {
+      const lockMsg = checkShopLockedMessage(statusShop);
+      if (lockMsg) {
+        res.status(403).json({ error: lockMsg });
         return;
       }
     }

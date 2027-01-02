@@ -7,9 +7,11 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  CreditCard,
   Download,
   ExternalLink,
   ImagePlus,
+  Lock,
   MapPin,
   Pencil,
   Plus,
@@ -22,7 +24,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { MenuItem, MenuType, Order, OrderStatus, Rider, Shop } from '../types';
+import type { MenuItem, MenuType, Order, OrderStatus, Rider, Shop, SubscriptionConfig } from '../types';
 import { api } from '../lib/api';
 import {
   WEEKDAY_OPTIONS,
@@ -62,6 +64,11 @@ import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
 import { downloadQrPng } from '../lib/download';
 import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
+import {
+  DEFAULT_MONTHLY_FEE,
+  DEFAULT_TRIAL_DAYS,
+  getShopSubscriptionState,
+} from '../lib/subscription';
 
 export type MerchantTab = 'orders' | 'menu' | 'riders' | 'shop';
 
@@ -72,6 +79,7 @@ interface MerchantViewProps {
   orders: Order[];
   activeUserId: string;
   lineBasicId?: string;
+  subscriptionConfig?: SubscriptionConfig;
   initialTab?: MerchantTab;
   onRefresh: () => Promise<void>;
   onOpenQr: (order: Order) => void;
@@ -90,6 +98,7 @@ export function MerchantView({
   orders,
   activeUserId,
   lineBasicId,
+  subscriptionConfig,
   initialTab,
   onRefresh,
   onOpenQr,
@@ -220,6 +229,61 @@ export function MerchantView({
   // Rider payout summary state
   const [payoutScope, setPayoutScope] = useState<'today' | 'all'>('all');
   const [expandedPayoutRiderId, setExpandedPayoutRiderId] = useState<string | null>(null);
+
+  // Subscription payment modal state
+  const [showSubPayModal, setShowSubPayModal] = useState(false);
+  const [subSlipDataUrl, setSubSlipDataUrl] = useState<string | null>(null);
+  const [subSlipName, setSubSlipName] = useState('');
+  const [subNote, setSubNote] = useState('');
+  const [subBusy, setSubBusy] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
+  const subSlipInputRef = useRef<HTMLInputElement>(null);
+
+  function handleSubSlipChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setSubError(null);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setSubError('รองรับเฉพาะไฟล์รูปสลิป PNG, JPG หรือ WEBP เท่านั้น');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setSubError('ขนาดไฟล์รูปสลิปต้องไม่เกิน 5 MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSubSlipDataUrl(String(reader.result || ''));
+      setSubSlipName(file.name);
+    };
+    reader.onerror = () => setSubError('ไม่สามารถอ่านไฟล์รูปสลิปได้');
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSubmitSubscriptionSlip(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentShop) return;
+    setSubError(null);
+    if (!subSlipDataUrl) {
+      setSubError('กรุณาแนบรูปสลิปการโอนเงินค่าบริการรายเดือนด้วยครับ');
+      return;
+    }
+    setSubBusy(true);
+    try {
+      const res = await api.submitSubscriptionPayment(currentShop.shopId, subSlipDataUrl, subNote);
+      onNotify?.(res.message);
+      setShowSubPayModal(false);
+      setSubSlipDataUrl(null);
+      setSubSlipName('');
+      setSubNote('');
+      await onRefresh();
+    } catch (err) {
+      setSubError(err instanceof Error ? err.message : 'ส่งสลิปไม่สำเร็จ');
+    } finally {
+      setSubBusy(false);
+    }
+  }
 
   const shopMenu = useMemo(
     () => (currentShop ? menuItems.filter((m) => m.shopId === currentShop.shopId) : []),
@@ -862,6 +926,54 @@ export function MerchantView({
         </div>
       ) : (
         <>
+          {/* Subscription & 7-Day Trial Status Banner */}
+          {(() => {
+            const subState = getShopSubscriptionState(
+              currentShop,
+              Date.now(),
+              subscriptionConfig?.trialDays ?? DEFAULT_TRIAL_DAYS
+            );
+            const fee = subscriptionConfig?.monthlyFee ?? DEFAULT_MONTHLY_FEE;
+            return (
+              <div
+                className={`p-4 sm:px-6 border rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${subState.bannerClass}`}
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {subState.isLocked ? (
+                      <Lock className="w-4 h-4 shrink-0 text-red-700" />
+                    ) : (
+                      <CreditCard className="w-4 h-4 shrink-0 text-[#068448]" />
+                    )}
+                    <span className="text-sm font-semibold">แพ็กเกจร้านค้า: {subState.label}</span>
+                    <span className="text-[11px] font-mono opacity-80">
+                      ({formatBaht(fee)}/เดือน)
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed opacity-90">{subState.description}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubError(null);
+                    setShowSubPayModal(true);
+                  }}
+                  className={`px-4 py-2 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    subState.isLocked
+                      ? 'bg-red-600 text-white hover:bg-red-700'
+                      : 'bg-[#068448] text-white hover:bg-[#056b3a]'
+                  }`}
+                >
+                  {subState.hasPendingPayment
+                    ? 'ส่งสลิปใหม่ / ดูช่องทางชำระ'
+                    : subState.isLocked
+                    ? 'ชำระค่าบริการเพื่อปลดล็อค'
+                    : 'ชำระค่าบริการ / ต่ออายุ'}
+                </button>
+              </div>
+            );
+          })()}
+
           {/* Quick Manual Open/Close Status Bar */}
           {(() => {
             const state = getShopOpenState(currentShop);
@@ -3056,6 +3168,153 @@ export function MerchantView({
           </div>
         </div>
       )}
+
+      {/* Modal: Monthly Subscription Payment & Slip Upload */}
+      {showSubPayModal && currentShop && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => !subBusy && setShowSubPayModal(false)}
+            aria-hidden="true"
+          />
+          <form
+            onSubmit={handleSubmitSubscriptionSlip}
+            className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-t-2xl sm:rounded-xl shadow-xl p-5 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-semibold text-[#171918]">ชำระค่าบริการรายเดือน</h3>
+                <p className="text-xs text-[#5c635f] mt-0.5">
+                  ร้าน {currentShop.name} · ทดลองใช้ฟรี {subscriptionConfig?.trialDays ?? DEFAULT_TRIAL_DAYS} วัน
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={subBusy}
+                onClick={() => setShowSubPayModal(false)}
+                className="p-1 text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-lg bg-[#f6fbf8] border border-[#c6e4d3] p-4 space-y-3 text-center">
+              <div>
+                <p className="text-xs text-[#5c635f]">ยอดชำระรายเดือน (ใช้งานได้ 30 วัน)</p>
+                <p className="font-mono text-2xl font-bold text-[#068448] tabular-nums mt-0.5">
+                  {formatBaht(subscriptionConfig?.monthlyFee ?? DEFAULT_MONTHLY_FEE)}
+                </p>
+              </div>
+
+              {subscriptionConfig?.promptpayQrUrl ? (
+                <div className="w-44 mx-auto rounded-lg overflow-hidden border border-[#113d76]/25 bg-white shadow-sm">
+                  <ThaiQrPaymentHeader compact />
+                  <div className="p-2.5 flex justify-center">
+                    <img
+                      src={`${subscriptionConfig.promptpayQrUrl}?pp=${encodeURIComponent(subscriptionConfig.promptpayId)}`}
+                      alt="PromptPay QR ค่าบริการรายเดือน"
+                      className="w-36 h-36 object-contain"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded bg-white border border-[#e4e6e1] p-3 text-xs text-[#5c635f]">
+                  แอดมินระบบยังไม่ได้ตั้งค่า PromptPay QR กรุณาติดต่อแอดมินหรือชำระตามรายละเอียดด้านล่าง
+                </div>
+              )}
+
+              {subscriptionConfig?.promptpayId && (
+                <p className="font-mono text-xs font-semibold text-[#171918]">
+                  PromptPay: {formatPromptPay(subscriptionConfig.promptpayId)}
+                </p>
+              )}
+              {subscriptionConfig?.bankNote && (
+                <p className="text-xs text-[#5c635f] leading-relaxed">{subscriptionConfig.bankNote}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-[#171918]">
+                แนบสลิปการโอนเงิน <span className="text-red-600">*</span>
+              </label>
+              <input
+                ref={subSlipInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleSubSlipChange}
+                className="hidden"
+              />
+              {subSlipDataUrl ? (
+                <div className="relative rounded-lg border border-[#e4e6e1] bg-[#f8f8f6] p-2 space-y-2">
+                  <img
+                    src={subSlipDataUrl}
+                    alt="ตัวอย่างสลิป"
+                    className="max-h-52 mx-auto rounded object-contain"
+                  />
+                  <div className="flex items-center justify-between text-xs px-1">
+                    <span className="text-[#5c635f] truncate">{subSlipName || 'แนบสลิปแล้ว'}</span>
+                    <button
+                      type="button"
+                      onClick={() => subSlipInputRef.current?.click()}
+                      className="font-medium text-[#068448] hover:underline shrink-0 cursor-pointer"
+                    >
+                      เปลี่ยนรูป
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => subSlipInputRef.current?.click()}
+                  className="w-full py-6 border-2 border-dashed border-[#c6e4d3] rounded-lg bg-[#f6fbf8] hover:bg-[#eaf5ef] text-center space-y-1 cursor-pointer transition-colors"
+                >
+                  <ImagePlus className="w-6 h-6 text-[#068448] mx-auto" />
+                  <p className="text-xs font-semibold text-[#068448]">เลือกรูปสลิปการโอนเงิน</p>
+                  <p className="text-[11px] text-[#5c635f]">PNG, JPG หรือ WEBP ไม่เกิน 5 MB</p>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-medium text-[#171918]">
+                หมายเหตุถึงแอดมิน (ไม่บังคับ)
+              </label>
+              <input
+                type="text"
+                value={subNote}
+                onChange={(e) => setSubNote(e.target.value)}
+                placeholder="เช่น โอนจากบัญชีชื่อ... เวลา 12:30"
+                className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+              />
+            </div>
+
+            {subError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                {subError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={subBusy}
+                onClick={() => setShowSubPayModal(false)}
+                className="px-4 py-2 text-xs font-medium text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                ปิด
+              </button>
+              <button
+                type="submit"
+                disabled={subBusy}
+                className="px-5 py-2 text-xs font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
+              >
+                {subBusy ? 'กำลังส่งสลิป...' : 'แจ้งชำระเงินและส่งแอดมินตรวจสอบ'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
+

@@ -10,6 +10,7 @@ import type {
   OrderStatus,
   Rider,
   Shop,
+  SubscriptionConfig,
 } from './types';
 import { api, getActiveUserId, getLineUid } from './lib/api';
 import { StorefrontView } from './components/StorefrontView';
@@ -18,8 +19,9 @@ import { OrdersView } from './components/OrdersView';
 import { CustomerProfileView } from './components/CustomerProfileView';
 import { CartDrawer } from './components/CartDrawer';
 import { OrderQrModal } from './components/OrderQrModal';
+import { AdminView } from './components/AdminView';
 
-type AppTab = 'storefront' | 'orders' | 'profile' | 'merchant';
+type AppTab = 'storefront' | 'orders' | 'profile' | 'merchant' | 'admin';
 
 const CUSTOMER_NAV: { id: AppTab; label: string }[] = [
   { id: 'storefront', label: 'สั่งอาหาร' },
@@ -34,7 +36,13 @@ const MERCHANT_NAV: { id: AppTab; label: string }[] = [
 function getInitialTab(): AppTab {
   if (typeof window === 'undefined') return 'storefront';
   const param = new URLSearchParams(window.location.search).get('tab');
-  if (param === 'storefront' || param === 'merchant' || param === 'orders' || param === 'profile') {
+  if (
+    param === 'storefront' ||
+    param === 'merchant' ||
+    param === 'orders' ||
+    param === 'profile' ||
+    param === 'admin'
+  ) {
     return param;
   }
   return 'storefront';
@@ -70,6 +78,7 @@ export default function App() {
   const [riders, setRiders] = useState<Rider[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [subscriptionConfig, setSubscriptionConfig] = useState<SubscriptionConfig | undefined>(undefined);
 
   const [cartOpen, setCartOpen] = useState(getInitialCartOpen);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -100,6 +109,9 @@ export default function App() {
       if (data.lineStatus?.lineBasicId) {
         setLineBasicId(data.lineStatus.lineBasicId);
       }
+      if (data.subscriptionConfig) {
+        setSubscriptionConfig(data.subscriptionConfig);
+      }
       if (data.authorized === false || !data.userId) {
         setAuthorized(false);
         setActiveUserId('');
@@ -129,8 +141,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (activeTab === 'admin') {
+      setLoading(false);
+      return;
+    }
     void loadBootstrap();
-  }, [loadBootstrap]);
+  }, [activeTab, loadBootstrap]);
 
   const cartShop = useMemo(
     () => (cart ? shops.find((s) => s.shopId === cart.shopId) : undefined),
@@ -232,6 +248,25 @@ export default function App() {
   const isMerchantMode = activeTab === 'merchant';
   const navItems = isMerchantMode ? MERCHANT_NAV : CUSTOMER_NAV;
 
+  if (activeTab === 'admin') {
+    return (
+      <>
+        <AdminView
+          onExit={() => setActiveTab('storefront')}
+          onNotify={showToast}
+        />
+        {toast && (
+          <div
+            className="fixed left-1/2 -translate-x-1/2 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-50 bg-[#171918] text-white text-xs font-medium px-4 py-2.5 rounded-md shadow-lg max-w-[calc(100vw-2rem)] text-center"
+            role="status"
+          >
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
   if (!loading && !authorized) {
     return (
       <div className="min-h-screen bg-[#f8f8f6] text-[#171918] flex items-center justify-center p-4 sm:p-6">
@@ -264,6 +299,15 @@ export default function App() {
           <p className="text-[11px] text-[#8b928d] leading-relaxed">
             หลังเพิ่มเพื่อนแล้ว กรุณากดเมนูจากในแชท LINE เพื่อเข้าสู่หน้าสั่งอาหาร
           </p>
+          <div className="pt-2 border-t border-[#e4e6e1]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('admin')}
+              className="text-xs text-[#5c635f] hover:text-[#068448] transition-colors cursor-pointer"
+            >
+              สำหรับแอดมินระบบ
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -389,6 +433,7 @@ export default function App() {
                 orders={orders}
                 activeUserId={activeUserId}
                 lineBasicId={lineBasicId}
+                subscriptionConfig={subscriptionConfig}
                 initialTab={merchantTab}
                 onRefresh={loadBootstrap}
                 onOpenQr={(order) => setActiveQrOrder(order)}
@@ -427,6 +472,13 @@ export default function App() {
       >
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#5c635f]">
           <p>Bunberry Delivery · ระบบสั่งอาหารชุมชน &amp; PromptPay</p>
+          <button
+            type="button"
+            onClick={() => setActiveTab('admin')}
+            className="text-[#5c635f] hover:text-[#068448] transition-colors cursor-pointer"
+          >
+            สำหรับแอดมินระบบ
+          </button>
         </div>
       </footer>
 

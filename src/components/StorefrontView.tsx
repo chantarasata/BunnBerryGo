@@ -6,6 +6,7 @@ import { FoodImage } from './FoodImage';
 import { downloadQrPng } from '../lib/download';
 import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
 import { getShopOpenState } from '../lib/shopHours';
+import { getShopSubscriptionState } from '../lib/subscription';
 
 const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
 
@@ -34,16 +35,22 @@ export function StorefrontView({
 
   const todayWeekday = getTodayWeekdayBangkok();
 
+  const activeShops = useMemo(
+    () => shops.filter((s) => !getShopSubscriptionState(s).isLocked),
+    [shops]
+  );
+
   const shopMap = useMemo(() => {
     const map = new Map<string, Shop>();
-    for (const s of shops) map.set(s.shopId, s);
+    for (const s of activeShops) map.set(s.shopId, s);
     return map;
-  }, [shops]);
+  }, [activeShops]);
 
   const availableTodayItems = useMemo(
     () =>
       menuItems.filter((item) => {
         if (!item.available) return false;
+        if (!shopMap.has(item.shopId)) return false;
         if (
           item.type === 'special' &&
           Array.isArray(item.availableDays) &&
@@ -54,7 +61,7 @@ export function StorefrontView({
         }
         return true;
       }),
-    [menuItems, todayWeekday]
+    [menuItems, shopMap, todayWeekday]
   );
 
   const filteredItems = useMemo(() => {
@@ -120,7 +127,7 @@ export function StorefrontView({
           <div className="flex items-center gap-6 pt-3 border-t border-[#e4e6e1] text-xs text-[#5c635f]">
             <div>
               <span className="font-mono font-semibold text-[#171918] text-base tabular-nums mr-1.5">
-                {shops.length}
+                {activeShops.length}
               </span>
               ร้านค้าในระบบ
             </div>
@@ -176,9 +183,9 @@ export function StorefrontView({
                   : 'bg-white border border-[#e4e6e1] text-[#5c635f] hover:text-[#171918]'
               }`}
             >
-              ทุกร้านค้า ({shops.length})
+              ทุกร้านค้า ({activeShops.length})
             </button>
-            {shops.map((shop) => {
+            {activeShops.map((shop) => {
               const state = getShopOpenState(shop);
               return (
                 <button

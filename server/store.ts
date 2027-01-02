@@ -14,9 +14,16 @@ import type {
   Rider,
   SavedAddress,
   Shop,
+  SubscriptionConfig,
+  SubscriptionPayment,
   UserRole,
   UserState,
 } from '../src/types.ts';
+import {
+  DEFAULT_MONTHLY_FEE,
+  DEFAULT_TRIAL_DAYS,
+  MS_PER_DAY,
+} from '../src/lib/subscription.ts';
 import {
   PREORDER_SLOTS,
   getEffectivePreorderSlots,
@@ -50,6 +57,10 @@ interface PendingProofImage {
   expiresAt: number;
 }
 
+interface AdminConfigSchema extends SubscriptionConfig {
+  passcodeHash?: string | null;
+}
+
 interface DatabaseSchema {
   shops: Record<string, Shop>;
   menuItems: Record<string, MenuItem>;
@@ -61,6 +72,8 @@ interface DatabaseSchema {
   riderMessageRefs: Record<string, RiderMessageRef>;
   riderPendingOrders: Record<string, RiderPendingOrder>;
   pendingProofImages: Record<string, PendingProofImage>;
+  adminConfig: AdminConfigSchema;
+  subscriptionPayments: Record<string, SubscriptionPayment>;
   notifications: MerchantNotification[];
 }
 
@@ -269,6 +282,15 @@ function buildSeedData(): DatabaseSchema {
     riderMessageRefs: {},
     riderPendingOrders: {},
     pendingProofImages: {},
+    adminConfig: {
+      passcodeHash: null,
+      monthlyFee: DEFAULT_MONTHLY_FEE,
+      trialDays: DEFAULT_TRIAL_DAYS,
+      promptpayId: '',
+      promptpayQrUrl: null,
+      bankNote: '',
+    },
+    subscriptionPayments: {},
     notifications,
   };
 }
@@ -316,6 +338,24 @@ function loadDatabase(): DatabaseSchema {
           parsed.pendingProofImages && typeof parsed.pendingProofImages === 'object'
             ? parsed.pendingProofImages
             : {},
+        adminConfig: {
+          passcodeHash: parsed.adminConfig?.passcodeHash ?? null,
+          monthlyFee:
+            typeof parsed.adminConfig?.monthlyFee === 'number' && parsed.adminConfig.monthlyFee > 0
+              ? parsed.adminConfig.monthlyFee
+              : DEFAULT_MONTHLY_FEE,
+          trialDays:
+            typeof parsed.adminConfig?.trialDays === 'number' && parsed.adminConfig.trialDays >= 1
+              ? Math.floor(parsed.adminConfig.trialDays)
+              : DEFAULT_TRIAL_DAYS,
+          promptpayId: typeof parsed.adminConfig?.promptpayId === 'string' ? parsed.adminConfig.promptpayId : '',
+          promptpayQrUrl: parsed.adminConfig?.promptpayQrUrl ?? null,
+          bankNote: typeof parsed.adminConfig?.bankNote === 'string' ? parsed.adminConfig.bankNote : '',
+        },
+        subscriptionPayments:
+          parsed.subscriptionPayments && typeof parsed.subscriptionPayments === 'object'
+            ? parsed.subscriptionPayments
+            : {},
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       };
 
@@ -336,7 +376,8 @@ function loadDatabase(): DatabaseSchema {
         }
       }
 
-      // Backfill default shop coordinates for distance calculation on legacy records
+      // Backfill default shop coordinates and 7-day trial for legacy records
+      const nowBackfill = Date.now();
       for (const shop of Object.values(loaded.shops)) {
         if (typeof shop.lat !== 'number' || typeof shop.lng !== 'number') {
           if (shop.shopId === 'shop02') {
@@ -348,6 +389,12 @@ function loadDatabase(): DatabaseSchema {
             shop.lng = 100.5449;
             shop.addressText = shop.addressText || 'ซอยอารีย์ 2 ถนนพหลโยธิน เขตพญาไท กรุงเทพฯ';
           }
+        }
+        if (typeof shop.trialEndsAt !== 'number' || !Number.isFinite(shop.trialEndsAt)) {
+          shop.trialEndsAt = nowBackfill + loaded.adminConfig.trialDays * MS_PER_DAY;
+          shop.subscriptionStatus = shop.subscriptionStatus || 'trial';
+          shop.subscriptionPaidUntil = shop.subscriptionPaidUntil ?? null;
+          shop.adminLocked = Boolean(shop.adminLocked);
         }
       }
 
@@ -464,6 +511,11 @@ export function createShop(
       : [...PREORDER_SLOTS];
   const sanitizedDays =
     location?.openDays !== undefined ? sanitizeOpenDays(location.openDays) : [...ALL_WEEKDAYS];
+  const now = Date.now();
+  const trialDays =
+    typeof db.adminConfig?.trialDays === 'number' && db.adminConfig.trialDays >= 1
+      ? Math.floor(db.adminConfig.trialDays)
+      : DEFAULT_TRIAL_DAYS;
   const shop: Shop = normalizeShopDeliveryFlags({
     shopId,
     name: name.trim(),
@@ -481,7 +533,13 @@ export function createShop(
     openTime: getEffectiveOpenTime(location?.openTime),
     closeTime: getEffectiveCloseTime(location?.closeTime),
     manualStatus: getEffectiveManualStatus(location?.manualStatus),
-    createdAt: Date.now(),
+    subscriptionStatus: 'trial',
+    trialEndsAt: now + trialDays * MS_PER_DAY,
+    subscriptionPaidUntil: null,
+    adminLocked: false,
+    adminLockReason: null,
+    lastPaymentId: null,
+    createdAt: now,
   });
   db.shops[shopId] = shop;
   save();
@@ -1322,4 +1380,147 @@ export function deletePendingProofImage(token: string): void {
   delete db.pendingProofImages[token];
   save();
 }
+
+// Admin config & Merchant Subscription Payments
+export function getAdminConfig(): AdminConfigSchema {
+  if (!db.adminConfig) {
+    db.adminConfig = {
+      passcodeHash: null,
+      monthlyFee: DEFAULT_MONTHLY_FEE,
+      trialDays: DEFAULT_TRIAL_DAYS,
+      promptpayId: '',
+      promptpayQrUrl: null,
+      bankNote: '',
+    };
+  }
+  return db.adminConfig;
+}
+
+export function getPublicSubscriptionConfig(): SubscriptionConfig {
+  const cfg = getAdminConfig();
+  return {
+    monthlyFee: cfg.monthlyFee,
+    trialDays: cfg.trialDays,
+    promptpayId: cfg.promptpayId,
+    promptpayQrUrl: cfg.promptpayQrUrl ?? null,
+    bankNote: cfg.bankNote || '',
+  };
+}
+
+export function updateAdminConfig(
+  patch: Partial<Pick<SubscriptionConfig, 'monthlyFee' | 'trialDays' | 'promptpayId' | 'promptpayQrUrl' | 'bankNote'>>
+): SubscriptionConfig {
+  const cfg = getAdminConfig();
+  db.adminConfig = {
+    ...cfg,
+    ...(typeof patch.monthlyFee === 'number' && Number.isFinite(patch.monthlyFee) && patch.monthlyFee > 0
+      ? { monthlyFee: Math.round(patch.monthlyFee * 100) / 100 }
+      : {}),
+    ...(typeof patch.trialDays === 'number' && Number.isFinite(patch.trialDays) && patch.trialDays >= 1
+      ? { trialDays: Math.min(90, Math.floor(patch.trialDays)) }
+      : {}),
+    ...(patch.promptpayId !== undefined ? { promptpayId: patch.promptpayId.trim() } : {}),
+    ...(patch.promptpayQrUrl !== undefined ? { promptpayQrUrl: patch.promptpayQrUrl } : {}),
+    ...(patch.bankNote !== undefined ? { bankNote: patch.bankNote.trim() } : {}),
+  };
+  save();
+  return getPublicSubscriptionConfig();
+}
+
+export function setAdminPasscodeHash(passcodeHash: string): void {
+  const cfg = getAdminConfig();
+  db.adminConfig = {
+    ...cfg,
+    passcodeHash,
+  };
+  save();
+}
+
+export function updateShopSubscription(
+  shopId: string,
+  patch: Partial<
+    Pick<
+      Shop,
+      | 'subscriptionStatus'
+      | 'trialEndsAt'
+      | 'subscriptionPaidUntil'
+      | 'adminLocked'
+      | 'adminLockReason'
+      | 'lastPaymentId'
+    >
+  >
+): Shop | null {
+  const existing = db.shops[shopId];
+  if (!existing) return null;
+  db.shops[shopId] = {
+    ...existing,
+    ...(patch.subscriptionStatus !== undefined ? { subscriptionStatus: patch.subscriptionStatus } : {}),
+    ...(patch.trialEndsAt !== undefined ? { trialEndsAt: patch.trialEndsAt } : {}),
+    ...(patch.subscriptionPaidUntil !== undefined
+      ? { subscriptionPaidUntil: patch.subscriptionPaidUntil }
+      : {}),
+    ...(patch.adminLocked !== undefined ? { adminLocked: patch.adminLocked } : {}),
+    ...(patch.adminLockReason !== undefined ? { adminLockReason: patch.adminLockReason } : {}),
+    ...(patch.lastPaymentId !== undefined ? { lastPaymentId: patch.lastPaymentId } : {}),
+  };
+  save();
+  return db.shops[shopId];
+}
+
+export function createSubscriptionPayment(input: {
+  shopId: string;
+  shopName: string;
+  ownerUserId: string;
+  amount: number;
+  slipUrl: string;
+  note?: string;
+}): SubscriptionPayment {
+  if (!db.subscriptionPayments) db.subscriptionPayments = {};
+  const paymentId = `sub-${nanoid(8)}`;
+  const payment: SubscriptionPayment = {
+    paymentId,
+    shopId: input.shopId,
+    shopName: input.shopName,
+    ownerUserId: input.ownerUserId,
+    amount: input.amount,
+    slipUrl: input.slipUrl,
+    note: input.note?.trim() || '',
+    status: 'pending',
+    createdAt: Date.now(),
+    reviewedAt: null,
+    rejectReason: null,
+  };
+  db.subscriptionPayments[paymentId] = payment;
+  if (db.shops[input.shopId]) {
+    db.shops[input.shopId].subscriptionStatus = 'pending_approval';
+    db.shops[input.shopId].lastPaymentId = paymentId;
+  }
+  save();
+  return payment;
+}
+
+export function getSubscriptionPaymentById(paymentId: string): SubscriptionPayment | undefined {
+  return db.subscriptionPayments?.[paymentId];
+}
+
+export function getAllSubscriptionPayments(): SubscriptionPayment[] {
+  return Object.values(db.subscriptionPayments || {}).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function updateSubscriptionPayment(
+  paymentId: string,
+  patch: Partial<Pick<SubscriptionPayment, 'status' | 'reviewedAt' | 'rejectReason'>>
+): SubscriptionPayment | null {
+  const existing = db.subscriptionPayments?.[paymentId];
+  if (!existing) return null;
+  db.subscriptionPayments[paymentId] = {
+    ...existing,
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+    ...(patch.reviewedAt !== undefined ? { reviewedAt: patch.reviewedAt } : {}),
+    ...(patch.rejectReason !== undefined ? { rejectReason: patch.rejectReason } : {}),
+  };
+  save();
+  return db.subscriptionPayments[paymentId];
+}
+
 

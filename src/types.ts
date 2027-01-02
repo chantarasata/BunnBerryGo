@@ -8,6 +8,13 @@ export type DeliveryType = 'preorder' | 'instant';
 
 export type ShopManualStatus = 'auto' | 'open' | 'closed';
 
+export type ShopSubscriptionStatus =
+  | 'trial'
+  | 'active'
+  | 'pending_approval'
+  | 'expired'
+  | 'locked';
+
 export interface Shop {
   shopId: string;
   name: string;
@@ -26,7 +33,50 @@ export interface Shop {
   openTime?: string;
   closeTime?: string;
   manualStatus?: ShopManualStatus;
+  subscriptionStatus?: ShopSubscriptionStatus;
+  trialEndsAt?: number;
+  subscriptionPaidUntil?: number | null;
+  adminLocked?: boolean;
+  adminLockReason?: string | null;
+  lastPaymentId?: string | null;
   createdAt: number;
+}
+
+export interface SubscriptionConfig {
+  monthlyFee: number;
+  trialDays: number;
+  promptpayId: string;
+  promptpayQrUrl?: string | null;
+  bankNote?: string;
+}
+
+export type SubscriptionPaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface SubscriptionPayment {
+  paymentId: string;
+  shopId: string;
+  shopName: string;
+  ownerUserId: string;
+  amount: number;
+  slipUrl: string;
+  note?: string;
+  status: SubscriptionPaymentStatus;
+  createdAt: number;
+  reviewedAt?: number | null;
+  rejectReason?: string | null;
+}
+
+export interface AdminOverview {
+  config: SubscriptionConfig;
+  shops: Array<Shop & { ownerName?: string; ownerPhone?: string }>;
+  payments: SubscriptionPayment[];
+  stats: {
+    totalShops: number;
+    pendingPayments: number;
+    lockedShops: number;
+    activeShops: number;
+    trialShops: number;
+  };
 }
 
 export type RiderStatus = 'pending' | 'accepted' | 'rejected';
@@ -250,4 +300,5 @@ export interface BootstrapPayload {
   notifications: MerchantNotification[];
   userState: UserState;
   lineStatus: LineStatus;
+  subscriptionConfig?: SubscriptionConfig;
 }
