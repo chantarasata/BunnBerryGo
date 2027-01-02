@@ -1124,6 +1124,14 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
                 },
               ]
             : []),
+          {
+            type: 'text' as const,
+            text: 'เมื่อส่งมอบแล้ว ตอบกลับ (Quote) ข้อความนี้พร้อมแนบรูป เพื่อเปลี่ยนสถานะเป็นส่งมอบแล้ว',
+            size: 'xxs' as const,
+            color: '#0369A1',
+            margin: 'sm' as const,
+            wrap: true,
+          },
         ],
       },
       footer: {
@@ -1173,4 +1181,67 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
     },
   };
 }
+
+export function riderSelectProofOrderFlex(orders: Order[], proofToken: string) {
+  const buttons = orders.slice(0, 8).map((order) => {
+    const customerLabel = order.delivery?.customerName ? ` · ${order.delivery.customerName}` : '';
+    const label = `#${order.orderId}${customerLabel}`.slice(0, 40);
+    return {
+      type: 'button' as const,
+      style: 'primary' as const,
+      color: '#068448',
+      height: 'sm' as const,
+      action: {
+        type: 'postback' as const,
+        label,
+        data: `action=riderProofOrder&orderId=${encodeURIComponent(order.orderId)}&proofToken=${encodeURIComponent(proofToken)}`,
+        displayText: `แนบรูปส่งมอบออเดอร์ #${order.orderId}`,
+      },
+    };
+  });
+
+  return {
+    type: 'flex' as const,
+    altText: 'กรุณาเลือกออเดอร์สำหรับรูปหลักฐานการจัดส่งนี้',
+    contents: {
+      type: 'bubble' as const,
+      header: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        backgroundColor: '#0369A1',
+        paddingAll: 'md' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: 'เลือกรายการที่ส่งมอบ',
+            color: '#FFFFFF',
+            weight: 'bold' as const,
+            size: 'md' as const,
+          },
+        ],
+      },
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'xs' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: 'ได้รับรูปหลักฐานแล้ว กรุณาเลือกว่าเป็นของออเดอร์ไหน (หรือครั้งหน้ากดตอบกลับข้อความของออเดอร์นั้นพร้อมแนบรูปได้เลยครับ)',
+            size: 'xs' as const,
+            color: '#374151',
+            wrap: true,
+          },
+        ],
+      },
+      footer: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'sm' as const,
+        contents: buttons,
+      },
+    },
+  };
+}
+
 

@@ -31,6 +31,25 @@ import {
   sanitizeOpenDays,
 } from '../src/lib/shopHours.ts';
 
+interface RiderMessageRef {
+  orderId: string;
+  riderId: string;
+  shopId: string;
+  lineUserId: string;
+  createdAt: number;
+}
+
+interface RiderPendingOrder {
+  orderId: string;
+  expiresAt: number;
+}
+
+interface PendingProofImage {
+  lineUserId: string;
+  proofUrl: string;
+  expiresAt: number;
+}
+
 interface DatabaseSchema {
   shops: Record<string, Shop>;
   menuItems: Record<string, MenuItem>;
@@ -39,6 +58,9 @@ interface DatabaseSchema {
   carts: Record<string, Cart>;
   orders: Record<string, Order>;
   riders: Record<string, Rider>;
+  riderMessageRefs: Record<string, RiderMessageRef>;
+  riderPendingOrders: Record<string, RiderPendingOrder>;
+  pendingProofImages: Record<string, PendingProofImage>;
   notifications: MerchantNotification[];
 }
 
@@ -244,6 +266,9 @@ function buildSeedData(): DatabaseSchema {
     carts: {},
     orders,
     riders: {},
+    riderMessageRefs: {},
+    riderPendingOrders: {},
+    pendingProofImages: {},
     notifications,
   };
 }
@@ -278,6 +303,19 @@ function loadDatabase(): DatabaseSchema {
         userState: parsed.userState || {},
         carts: parsed.carts || {},
         orders: parsed.orders || {},
+        riders: parsed.riders && typeof parsed.riders === 'object' ? parsed.riders : {},
+        riderMessageRefs:
+          parsed.riderMessageRefs && typeof parsed.riderMessageRefs === 'object'
+            ? parsed.riderMessageRefs
+            : {},
+        riderPendingOrders:
+          parsed.riderPendingOrders && typeof parsed.riderPendingOrders === 'object'
+            ? parsed.riderPendingOrders
+            : {},
+        pendingProofImages:
+          parsed.pendingProofImages && typeof parsed.pendingProofImages === 'object'
+            ? parsed.pendingProofImages
+            : {},
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       };
 
@@ -1160,3 +1198,128 @@ export function assignOrderRider(
   save();
   return order;
 }
+
+export function recordRiderMessageRef(
+  messageId: string,
+  ref: { orderId: string; riderId: string; shopId: string; lineUserId: string }
+): void {
+  const cleanId = String(messageId || '').trim();
+  if (!cleanId) return;
+  if (!db.riderMessageRefs) db.riderMessageRefs = {};
+  const now = Date.now();
+  db.riderMessageRefs[cleanId] = {
+    orderId: ref.orderId,
+    riderId: ref.riderId,
+    shopId: ref.shopId,
+    lineUserId: ref.lineUserId,
+    createdAt: now,
+  };
+  // Prune entries older than 7 days or cap at 500 most recent
+  const cutoff = now - 7 * 24 * 60 * 60 * 1000;
+  const entries = Object.entries(db.riderMessageRefs).filter(([, v]) => v.createdAt >= cutoff);
+  if (entries.length > 500) {
+    entries.sort((a, b) => b[1].createdAt - a[1].createdAt);
+    db.riderMessageRefs = Object.fromEntries(entries.slice(0, 500));
+  } else if (entries.length !== Object.keys(db.riderMessageRefs).length) {
+    db.riderMessageRefs = Object.fromEntries(entries);
+  }
+  save();
+}
+
+export function getRiderMessageRef(messageId: string): RiderMessageRef | null {
+  const cleanId = String(messageId || '').trim();
+  if (!cleanId || !db.riderMessageRefs) return null;
+  return db.riderMessageRefs[cleanId] || null;
+}
+
+export function getActiveDeliveriesByRiderLineUid(lineUserId: string): Order[] {
+  const cleanUid = String(lineUserId || '').trim();
+  if (!cleanUid) return [];
+  const matchingRiderIds = new Set(
+    Object.values(db.riders)
+      .filter((r) => r.lineUserId === cleanUid)
+      .map((r) => r.riderId)
+  );
+  if (matchingRiderIds.size === 0) return [];
+  return Object.values(db.orders)
+    .filter(
+      (o) =>
+        o.status === 'delivering' &&
+        o.rider?.status === 'accepted' &&
+        matchingRiderIds.has(o.rider.riderId)
+    )
+    .sort((a, b) => (b.rider?.assignedAt || b.createdAt) - (a.rider?.assignedAt || a.createdAt));
+}
+
+export function getOrderAssignedToRiderLineUid(orderId: string, lineUserId: string): Order | null {
+  const order = db.orders[orderId];
+  if (!order || !order.rider || order.rider.status !== 'accepted') return null;
+  const rider = db.riders[order.rider.riderId];
+  if (!rider || rider.lineUserId !== lineUserId) return null;
+  return order;
+}
+
+export function setRiderPendingOrder(lineUserId: string, orderId: string, ttlMs = 15 * 60 * 1000): void {
+  if (!db.riderPendingOrders) db.riderPendingOrders = {};
+  db.riderPendingOrders[lineUserId] = {
+    orderId,
+    expiresAt: Date.now() + ttlMs,
+  };
+  save();
+}
+
+export function getRiderPendingOrder(lineUserId: string): string | null {
+  if (!db.riderPendingOrders) return null;
+  const entry = db.riderPendingOrders[lineUserId];
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    delete db.riderPendingOrders[lineUserId];
+    save();
+    return null;
+  }
+  return entry.orderId;
+}
+
+export function clearRiderPendingOrder(lineUserId: string): void {
+  if (!db.riderPendingOrders || !db.riderPendingOrders[lineUserId]) return;
+  delete db.riderPendingOrders[lineUserId];
+  save();
+}
+
+export function savePendingProofImage(
+  token: string,
+  lineUserId: string,
+  proofUrl: string,
+  ttlMs = 30 * 60 * 1000
+): void {
+  if (!db.pendingProofImages) db.pendingProofImages = {};
+  const now = Date.now();
+  for (const [k, v] of Object.entries(db.pendingProofImages)) {
+    if (now > v.expiresAt) delete db.pendingProofImages[k];
+  }
+  db.pendingProofImages[token] = {
+    lineUserId,
+    proofUrl,
+    expiresAt: now + ttlMs,
+  };
+  save();
+}
+
+export function getPendingProofImage(token: string): PendingProofImage | null {
+  if (!db.pendingProofImages) return null;
+  const entry = db.pendingProofImages[token];
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    delete db.pendingProofImages[token];
+    save();
+    return null;
+  }
+  return entry;
+}
+
+export function deletePendingProofImage(token: string): void {
+  if (!db.pendingProofImages || !db.pendingProofImages[token]) return;
+  delete db.pendingProofImages[token];
+  save();
+}
+

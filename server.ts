@@ -13,16 +13,19 @@ import {
   attachOrderPaymentSlip,
   assignOrderRider,
   clearCart,
+  clearRiderPendingOrder,
   clearState,
   createRider,
   createShop,
   deleteCustomerAddress,
   deleteMenuItem,
+  deletePendingProofImage,
   deleteRider,
   deleteShop,
   ensureCustomer,
   findLineUidByPhone,
   findRidersByInviteOrPhone,
+  getActiveDeliveriesByRiderLineUid,
   getAllMenuItems,
   getAllOrders,
   getAllRiders,
@@ -31,10 +34,14 @@ import {
   getCustomerByUserId,
   getMenuByShop,
   getNotifications,
+  getOrderAssignedToRiderLineUid,
   getOrderById,
   getOrderHistoryByCustomer,
   getOrdersByCustomerUserId,
+  getPendingProofImage,
   getRiderById,
+  getRiderMessageRef,
+  getRiderPendingOrder,
   getRidersByShop,
   getShopById,
   getShopsByOwner,
@@ -44,8 +51,11 @@ import {
   markAllNotificationsRead,
   normalizePhoneDigits,
   pushNotification,
+  recordRiderMessageRef,
   sanitizeLineUserId,
   saveOrder,
+  savePendingProofImage,
+  setRiderPendingOrder,
   setState,
   updateCartQty,
   updateCustomerAddress,
@@ -75,6 +85,7 @@ import {
   quickActionFlex,
   riderInviteFlex,
   riderJobOfferFlex,
+  riderSelectProofOrderFlex,
   shopListFlex,
 } from './server/flexMessages.ts';
 import {
@@ -242,15 +253,96 @@ async function pushRiderJobOffer(order: Order, riderId: string): Promise<boolean
   }
   try {
     const flex = riderJobOfferFlex(order, rider);
-    await lineClient.pushMessage({
+    const resp = (await lineClient.pushMessage({
       to: rider.lineUserId!,
       messages: [flex as unknown as line.messagingApi.Message],
-    });
+    })) as { sentMessages?: Array<{ id?: string }> } | undefined;
+    for (const sm of resp?.sentMessages || []) {
+      if (sm?.id) {
+        recordRiderMessageRef(sm.id, {
+          orderId: order.orderId,
+          riderId: rider.riderId,
+          shopId: order.shopId,
+          lineUserId: rider.lineUserId!,
+        });
+      }
+    }
     return true;
   } catch (err) {
     console.error('LINE rider job offer pushMessage failed:', err);
     return false;
   }
+}
+
+async function downloadLineImageToUploads(
+  messageId: string,
+  orderIdTag: string
+): Promise<{ url: string } | { error: string }> {
+  const token = process.env.CHANNEL_ACCESS_TOKEN;
+  if (!token) {
+    return { error: 'ระบบยังไม่ได้ตั้งค่า LINE CHANNEL_ACCESS_TOKEN' };
+  }
+  try {
+    const resp = await fetch(
+      `https://api-data.line.me/v2/bot/message/${encodeURIComponent(messageId)}/content`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!resp.ok) {
+      return { error: 'ไม่สามารถดาวน์โหลดรูปภาพจาก LINE ได้ กรุณาลองส่งใหม่อีกครั้ง' };
+    }
+    const contentType = (resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const extMap: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/jpg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+    };
+    const ext = extMap[contentType];
+    if (!ext) {
+      return { error: 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WEBP เท่านั้น' };
+    }
+    const arrayBuf = await resp.arrayBuffer();
+    const buffer = Buffer.from(arrayBuf);
+    if (buffer.length === 0) {
+      return { error: 'ไม่พบข้อมูลรูปภาพ กรุณาลองส่งใหม่อีกครั้ง' };
+    }
+    if (buffer.length > 5 * 1024 * 1024) {
+      return { error: 'ขนาดไฟล์รูปภาพต้องไม่เกิน 5 MB' };
+    }
+    const safeTag = orderIdTag.replace(/[^a-zA-Z0-9_-]/g, '') || 'rider';
+    const filename = `proof-${safeTag}-${nanoid(6)}.${ext}`;
+    fs.writeFileSync(path.join(UPLOADS_DIR, filename), buffer);
+    return { url: `/api/uploads/${filename}` };
+  } catch (err) {
+    console.error('downloadLineImageToUploads failed:', err);
+    return { error: 'เกิดข้อผิดพลาดขณะบันทึกรูปหลักฐาน กรุณาลองใหม่อีกครั้ง' };
+  }
+}
+
+async function completeOrderByRiderProof(
+  order: Order,
+  riderUserId: string,
+  proofUrl: string,
+  baseUrl: string
+): Promise<Order | null> {
+  const updated = updateOrderStatus(order.orderId, 'completed', proofUrl);
+  if (!updated) return null;
+  clearRiderPendingOrder(riderUserId);
+  const shop = getShopById(updated.shopId);
+  const riderName = updated.rider?.riderName || 'ไรเดอร์';
+  const notifyMsg = `ไรเดอร์ ${riderName} ส่งรูปหลักฐานและส่งมอบออเดอร์ #${updated.orderId} เรียบร้อยแล้ว`;
+  if (shop) {
+    pushNotification({
+      shopId: shop.shopId,
+      ownerUserId: shop.ownerUserId,
+      orderId: updated.orderId,
+      message: notifyMsg,
+      total: updated.total,
+    });
+    void pushMerchantText(shop.ownerUserId, notifyMsg);
+  }
+  await pushCustomerOrderMessage(updated, 'status_changed', baseUrl);
+  return updated;
 }
 
 function getLineClient() {
@@ -1152,6 +1244,52 @@ async function startServer() {
           continue;
         }
 
+        // Check if rider is quoting a job message or mentioning one of their active order IDs
+        const quotedId =
+          'quotedMessageId' in event.message && typeof event.message.quotedMessageId === 'string'
+            ? event.message.quotedMessageId
+            : undefined;
+        let matchedRiderOrder: Order | null = null;
+        if (quotedId) {
+          const ref = getRiderMessageRef(quotedId);
+          if (ref) {
+            matchedRiderOrder = getOrderAssignedToRiderLineUid(ref.orderId, userId);
+          }
+        }
+        if (!matchedRiderOrder) {
+          const activeDeliveries = getActiveDeliveriesByRiderLineUid(userId);
+          if (activeDeliveries.length > 0) {
+            const upperText = rawText.toUpperCase();
+            matchedRiderOrder =
+              activeDeliveries.find((o) => upperText.includes(o.orderId.toUpperCase())) || null;
+          }
+        }
+        if (matchedRiderOrder) {
+          if (matchedRiderOrder.status === 'completed') {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `ออเดอร์ #${matchedRiderOrder.orderId} เปลี่ยนเป็น "ส่งมอบแล้ว" เรียบร้อยแล้วครับ`,
+                },
+              ],
+            });
+          } else {
+            setRiderPendingOrder(userId, matchedRiderOrder.orderId);
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `รับทราบครับ กรุณาส่งรูปหลักฐานการจัดส่งสำหรับออเดอร์ #${matchedRiderOrder.orderId} ได้เลย ระบบจะบันทึกรูปและเปลี่ยนสถานะเป็น "ส่งมอบแล้ว" อัตโนมัติ`,
+                },
+              ],
+            });
+          }
+          continue;
+        }
+
         const result = await handleSimulatorEvent({
           userId,
           eventType: 'text',
@@ -1163,6 +1301,136 @@ async function startServer() {
             replyToken: event.replyToken,
             messages: replyMsgs.slice(0, 5),
           });
+        }
+      } else if (event.type === 'message' && event.message.type === 'image') {
+        const quotedId =
+          'quotedMessageId' in event.message && typeof event.message.quotedMessageId === 'string'
+            ? event.message.quotedMessageId
+            : undefined;
+        let targetOrder: Order | null = null;
+        if (quotedId) {
+          const ref = getRiderMessageRef(quotedId);
+          if (ref) {
+            targetOrder = getOrderAssignedToRiderLineUid(ref.orderId, userId);
+          }
+        }
+        if (!targetOrder) {
+          const pendingOrderId = getRiderPendingOrder(userId);
+          if (pendingOrderId) {
+            const candidate = getOrderAssignedToRiderLineUid(pendingOrderId, userId);
+            if (candidate && candidate.status === 'delivering') {
+              targetOrder = candidate;
+            } else {
+              clearRiderPendingOrder(userId);
+            }
+          }
+        }
+
+        if (targetOrder) {
+          if (targetOrder.status === 'completed') {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `ออเดอร์ #${targetOrder.orderId} ถูกเปลี่ยนเป็น "ส่งมอบแล้ว" ก่อนหน้านี้แล้วครับ`,
+                },
+              ],
+            });
+            continue;
+          }
+          if (targetOrder.status !== 'delivering') {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `ออเดอร์ #${targetOrder.orderId} ยังไม่อยู่ในสถานะกำลังจัดส่งครับ`,
+                },
+              ],
+            });
+            continue;
+          }
+          const saved = await downloadLineImageToUploads(event.message.id, targetOrder.orderId);
+          if ('error' in saved) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [{ type: 'text', text: saved.error }],
+            });
+            continue;
+          }
+          const completed = await completeOrderByRiderProof(targetOrder, userId, saved.url, baseUrl);
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages: [
+              {
+                type: 'text',
+                text: completed
+                  ? `บันทึกรูปหลักฐานและเปลี่ยนสถานะออเดอร์ #${completed.orderId} เป็น "ส่งมอบแล้ว" เรียบร้อยครับ ขอบคุณครับ`
+                  : 'ไม่สามารถอัปเดตสถานะออเดอร์ได้ กรุณาลองใหม่อีกครั้ง',
+              },
+            ],
+          });
+          continue;
+        }
+
+        // Fallback: check rider's currently active delivering orders
+        const activeDeliveries = getActiveDeliveriesByRiderLineUid(userId);
+        if (activeDeliveries.length === 1) {
+          const singleOrder = activeDeliveries[0];
+          const saved = await downloadLineImageToUploads(event.message.id, singleOrder.orderId);
+          if ('error' in saved) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [{ type: 'text', text: saved.error }],
+            });
+            continue;
+          }
+          const completed = await completeOrderByRiderProof(singleOrder, userId, saved.url, baseUrl);
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages: [
+              {
+                type: 'text',
+                text: completed
+                  ? `บันทึกรูปหลักฐานและเปลี่ยนสถานะออเดอร์ #${completed.orderId} เป็น "ส่งมอบแล้ว" เรียบร้อยครับ ขอบคุณครับ`
+                  : 'ไม่สามารถอัปเดตสถานะออเดอร์ได้ กรุณาลองใหม่อีกครั้ง',
+              },
+            ],
+          });
+          continue;
+        }
+        if (activeDeliveries.length > 1) {
+          const saved = await downloadLineImageToUploads(event.message.id, 'pending');
+          if ('error' in saved) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [{ type: 'text', text: saved.error }],
+            });
+            continue;
+          }
+          const proofToken = nanoid(10);
+          savePendingProofImage(proofToken, userId, saved.url);
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages: [
+              riderSelectProofOrderFlex(activeDeliveries, proofToken) as unknown as line.messagingApi.Message,
+            ],
+          });
+          continue;
+        }
+        const isRegisteredRider = getAllRiders().some((r) => r.lineUserId === userId);
+        if (isRegisteredRider) {
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages: [
+              {
+                type: 'text',
+                text: 'ไม่พบงานจัดส่งที่กำลังส่งของคุณในขณะนี้ครับ (หากต้องการส่งรูปหลักฐาน กรุณากดรับงานก่อนหรือตอบกลับข้อความของออเดอร์นั้น)',
+              },
+            ],
+          });
+          continue;
         }
       } else if (event.type === 'message' && event.message.type === 'sticker') {
         await lineClient.replyMessage({
@@ -1270,15 +1538,25 @@ async function startServer() {
               order.delivery && typeof order.delivery.lat === 'number' && typeof order.delivery.lng === 'number'
                 ? `\nแผนที่: https://www.google.com/maps/search/?api=1&query=${order.delivery.lat.toFixed(6)},${order.delivery.lng.toFixed(6)}`
                 : '';
-            await lineClient.replyMessage({
+            const acceptResp = (await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
                 {
                   type: 'text',
-                  text: `ยืนยันรับงานออเดอร์ #${order.orderId} ร้าน ${order.shopName} เรียบร้อยแล้วครับ\nผู้รับ: ${order.delivery?.customerName || '-'} (${order.delivery?.phone || '-'})${order.delivery?.addressText ? `\nที่อยู่: ${order.delivery.addressText}` : ''}${mapsLine}`,
+                  text: `ยืนยันรับงานออเดอร์ #${order.orderId} ร้าน ${order.shopName} เรียบร้อยแล้วครับ\nผู้รับ: ${order.delivery?.customerName || '-'} (${order.delivery?.phone || '-'})${order.delivery?.addressText ? `\nที่อยู่: ${order.delivery.addressText}` : ''}${mapsLine}\n\nเมื่อส่งมอบแล้ว กดตอบกลับ (Quote) ข้อความนี้พร้อมแนบรูปหลักฐาน เพื่อเปลี่ยนสถานะเป็น "ส่งมอบแล้ว" อัตโนมัติครับ`,
                 },
               ],
-            });
+            })) as { sentMessages?: Array<{ id?: string }> } | undefined;
+            for (const sm of acceptResp?.sentMessages || []) {
+              if (sm?.id) {
+                recordRiderMessageRef(sm.id, {
+                  orderId: order.orderId,
+                  riderId: rider.riderId,
+                  shopId: order.shopId,
+                  lineUserId: userId,
+                });
+              }
+            }
           } else {
             assignOrderRider(
               order.orderId,
@@ -1310,6 +1588,59 @@ async function startServer() {
               ],
             });
           }
+          continue;
+        }
+
+        if (pbAction === 'riderProofOrder') {
+          const orderId = pbQuery.get('orderId') || '';
+          const proofToken = pbQuery.get('proofToken') || '';
+          const pending = getPendingProofImage(proofToken);
+          if (!pending || pending.lineUserId !== userId) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: 'ลิงก์เลือกรูปหมดอายุแล้ว กรุณาส่งรูปหลักฐานอีกครั้งโดยตอบกลับข้อความของออเดอร์นั้นครับ',
+                },
+              ],
+            });
+            continue;
+          }
+          const order = getOrderAssignedToRiderLineUid(orderId, userId);
+          if (!order) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [{ type: 'text', text: 'ไม่พบงานจัดส่งนี้ในบัญชีไรเดอร์ของคุณ' }],
+            });
+            continue;
+          }
+          if (order.status === 'completed') {
+            deletePendingProofImage(proofToken);
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `ออเดอร์ #${order.orderId} ถูกเปลี่ยนเป็น "ส่งมอบแล้ว" ก่อนหน้านี้แล้วครับ`,
+                },
+              ],
+            });
+            continue;
+          }
+          const completed = await completeOrderByRiderProof(order, userId, pending.proofUrl, baseUrl);
+          deletePendingProofImage(proofToken);
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages: [
+              {
+                type: 'text',
+                text: completed
+                  ? `บันทึกรูปหลักฐานและเปลี่ยนสถานะออเดอร์ #${completed.orderId} เป็น "ส่งมอบแล้ว" เรียบร้อยครับ ขอบคุณครับ`
+                  : 'ไม่สามารถอัปเดตสถานะออเดอร์ได้ กรุณาลองใหม่อีกครั้ง',
+              },
+            ],
+          });
           continue;
         }
 
