@@ -83,6 +83,7 @@ import {
   orderSummaryFlex,
   qtySelectFlex,
   quickActionFlex,
+  riderInfoWithShopMapFlex,
   riderInviteFlex,
   riderJobOfferFlex,
   riderSelectProofOrderFlex,
@@ -225,6 +226,21 @@ async function pushMerchantText(ownerUserId: string, text: string): Promise<void
   }
 }
 
+function getRiderShops(lineUserId: string) {
+  const seen = new Set<string>();
+  const shops: Array<NonNullable<ReturnType<typeof getShopById>>> = [];
+  for (const r of getAllRiders()) {
+    if (r.lineUserId !== lineUserId) continue;
+    if (seen.has(r.shopId)) continue;
+    const s = getShopById(r.shopId);
+    if (s) {
+      seen.add(r.shopId);
+      shops.push(s);
+    }
+  }
+  return shops;
+}
+
 async function pushRiderInvite(rider: { riderId: string; lineUserId?: string | null }, shopName: string): Promise<boolean> {
   const lineClient = getLineClient();
   const fullRider = getRiderById(rider.riderId);
@@ -232,7 +248,8 @@ async function pushRiderInvite(rider: { riderId: string; lineUserId?: string | n
     return false;
   }
   try {
-    const flex = riderInviteFlex(shopName, fullRider);
+    const shop = getShopById(fullRider.shopId);
+    const flex = riderInviteFlex(shopName, fullRider, shop);
     await lineClient.pushMessage({
       to: fullRider.lineUserId!,
       messages: [flex as unknown as line.messagingApi.Message],
@@ -252,7 +269,8 @@ async function pushRiderJobOffer(order: Order, riderId: string): Promise<boolean
     return false;
   }
   try {
-    const flex = riderJobOfferFlex(order, rider);
+    const shop = getShopById(order.shopId);
+    const flex = riderJobOfferFlex(order, rider, shop);
     const resp = (await lineClient.pushMessage({
       to: rider.lineUserId!,
       messages: [flex as unknown as line.messagingApi.Message],
@@ -1225,12 +1243,15 @@ async function startServer() {
             const shop = getShopById(matchedRider.shopId);
             if (linked && shop) {
               if (linked.status === 'accepted') {
-                flexMsgs.push({
-                  type: 'text',
-                  text: `คุณได้ยืนยันเป็นไรเดอร์ของร้าน ${shop.name} เรียบร้อยแล้วครับ`,
-                });
+                flexMsgs.push(
+                  riderInfoWithShopMapFlex({
+                    title: `ร้าน ${shop.name}`,
+                    text: `คุณได้ยืนยันเป็นไรเดอร์ของร้าน ${shop.name} เรียบร้อยแล้วครับ`,
+                    shops: [shop],
+                  }) as unknown as line.messagingApi.Message
+                );
               } else {
-                flexMsgs.push(riderInviteFlex(shop.name, linked) as unknown as line.messagingApi.Message);
+                flexMsgs.push(riderInviteFlex(shop.name, linked, shop) as unknown as line.messagingApi.Message);
               }
             }
           }
@@ -1239,7 +1260,12 @@ async function startServer() {
             messages:
               flexMsgs.length > 0
                 ? flexMsgs.slice(0, 5)
-                : [{ type: 'text', text: 'เชื่อมต่อบัญชีไรเดอร์เรียบร้อยครับ' }],
+                : [
+                    riderInfoWithShopMapFlex({
+                      text: 'เชื่อมต่อบัญชีไรเดอร์เรียบร้อยครับ',
+                      shops: getRiderShops(userId),
+                    }) as unknown as line.messagingApi.Message,
+                  ],
           });
           continue;
         }
@@ -1265,14 +1291,16 @@ async function startServer() {
           }
         }
         if (matchedRiderOrder) {
+          const orderShop = getShopById(matchedRiderOrder.shopId) || { name: matchedRiderOrder.shopName };
           if (matchedRiderOrder.status === 'completed') {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${matchedRiderOrder.orderId}`,
                   text: `ออเดอร์ #${matchedRiderOrder.orderId} เปลี่ยนเป็น "ส่งมอบแล้ว" เรียบร้อยแล้วครับ`,
-                },
+                  shops: [orderShop],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
           } else {
@@ -1280,10 +1308,12 @@ async function startServer() {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${matchedRiderOrder.orderId}`,
+                  headerColor: '#0369A1',
                   text: `รับทราบครับ กรุณาส่งรูปหลักฐานการจัดส่งสำหรับออเดอร์ #${matchedRiderOrder.orderId} ได้เลย ระบบจะบันทึกรูปและเปลี่ยนสถานะเป็น "ส่งมอบแล้ว" อัตโนมัติ`,
-                },
+                  shops: [orderShop],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
           }
@@ -1327,14 +1357,16 @@ async function startServer() {
         }
 
         if (targetOrder) {
+          const orderShop = getShopById(targetOrder.shopId) || { name: targetOrder.shopName };
           if (targetOrder.status === 'completed') {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${targetOrder.orderId}`,
                   text: `ออเดอร์ #${targetOrder.orderId} ถูกเปลี่ยนเป็น "ส่งมอบแล้ว" ก่อนหน้านี้แล้วครับ`,
-                },
+                  shops: [orderShop],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
             continue;
@@ -1343,10 +1375,12 @@ async function startServer() {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${targetOrder.orderId}`,
+                  headerColor: '#0369A1',
                   text: `ออเดอร์ #${targetOrder.orderId} ยังไม่อยู่ในสถานะกำลังจัดส่งครับ`,
-                },
+                  shops: [orderShop],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
             continue;
@@ -1355,7 +1389,14 @@ async function startServer() {
           if ('error' in saved) {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
-              messages: [{ type: 'text', text: saved.error }],
+              messages: [
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${targetOrder.orderId}`,
+                  headerColor: '#b91c1c',
+                  text: saved.error,
+                  shops: [orderShop],
+                }) as unknown as line.messagingApi.Message,
+              ],
             });
             continue;
           }
@@ -1363,12 +1404,14 @@ async function startServer() {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: [
-              {
-                type: 'text',
+              riderInfoWithShopMapFlex({
+                title: completed ? `ส่งมอบสำเร็จ #${completed.orderId}` : `ออเดอร์ #${targetOrder.orderId}`,
+                headerColor: completed ? '#068448' : '#b91c1c',
                 text: completed
                   ? `บันทึกรูปหลักฐานและเปลี่ยนสถานะออเดอร์ #${completed.orderId} เป็น "ส่งมอบแล้ว" เรียบร้อยครับ ขอบคุณครับ`
                   : 'ไม่สามารถอัปเดตสถานะออเดอร์ได้ กรุณาลองใหม่อีกครั้ง',
-              },
+                shops: [orderShop],
+              }) as unknown as line.messagingApi.Message,
             ],
           });
           continue;
@@ -1378,11 +1421,19 @@ async function startServer() {
         const activeDeliveries = getActiveDeliveriesByRiderLineUid(userId);
         if (activeDeliveries.length === 1) {
           const singleOrder = activeDeliveries[0];
+          const singleShop = getShopById(singleOrder.shopId) || { name: singleOrder.shopName };
           const saved = await downloadLineImageToUploads(event.message.id, singleOrder.orderId);
           if ('error' in saved) {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
-              messages: [{ type: 'text', text: saved.error }],
+              messages: [
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${singleOrder.orderId}`,
+                  headerColor: '#b91c1c',
+                  text: saved.error,
+                  shops: [singleShop],
+                }) as unknown as line.messagingApi.Message,
+              ],
             });
             continue;
           }
@@ -1390,22 +1441,33 @@ async function startServer() {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: [
-              {
-                type: 'text',
+              riderInfoWithShopMapFlex({
+                title: completed ? `ส่งมอบสำเร็จ #${completed.orderId}` : `ออเดอร์ #${singleOrder.orderId}`,
+                headerColor: completed ? '#068448' : '#b91c1c',
                 text: completed
                   ? `บันทึกรูปหลักฐานและเปลี่ยนสถานะออเดอร์ #${completed.orderId} เป็น "ส่งมอบแล้ว" เรียบร้อยครับ ขอบคุณครับ`
                   : 'ไม่สามารถอัปเดตสถานะออเดอร์ได้ กรุณาลองใหม่อีกครั้ง',
-              },
+                shops: [singleShop],
+              }) as unknown as line.messagingApi.Message,
             ],
           });
           continue;
         }
         if (activeDeliveries.length > 1) {
+          const deliveryShops = activeDeliveries.map(
+            (o) => getShopById(o.shopId) || { name: o.shopName }
+          );
           const saved = await downloadLineImageToUploads(event.message.id, 'pending');
           if ('error' in saved) {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
-              messages: [{ type: 'text', text: saved.error }],
+              messages: [
+                riderInfoWithShopMapFlex({
+                  headerColor: '#b91c1c',
+                  text: saved.error,
+                  shops: deliveryShops,
+                }) as unknown as line.messagingApi.Message,
+              ],
             });
             continue;
           }
@@ -1414,7 +1476,11 @@ async function startServer() {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: [
-              riderSelectProofOrderFlex(activeDeliveries, proofToken) as unknown as line.messagingApi.Message,
+              riderSelectProofOrderFlex(
+                activeDeliveries,
+                proofToken,
+                deliveryShops
+              ) as unknown as line.messagingApi.Message,
             ],
           });
           continue;
@@ -1424,10 +1490,11 @@ async function startServer() {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: [
-              {
-                type: 'text',
+              riderInfoWithShopMapFlex({
+                headerColor: '#0369A1',
                 text: 'ไม่พบงานจัดส่งที่กำลังส่งของคุณในขณะนี้ครับ (หากต้องการส่งรูปหลักฐาน กรุณากดรับงานก่อนหรือตอบกลับข้อความของออเดอร์นั้น)',
-              },
+                shops: getRiderShops(userId),
+              }) as unknown as line.messagingApi.Message,
             ],
           });
           continue;
@@ -1476,13 +1543,15 @@ async function startServer() {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: [
-              {
-                type: 'text',
+              riderInfoWithShopMapFlex({
+                title: decision === 'accepted' ? `ยืนยันเข้าร่วมทีมไรเดอร์` : `ปฏิเสธคำเชิญไรเดอร์`,
+                headerColor: decision === 'accepted' ? '#068448' : '#5c635f',
                 text:
                   decision === 'accepted'
                     ? `ยืนยันการเป็นไรเดอร์ของร้าน ${shopName} เรียบร้อยแล้วครับ เมื่อมีงานจัดส่งระบบจะส่งแจ้งเตือนที่นี่`
                     : `รับทราบครับ คุณได้ปฏิเสธคำเชิญจากร้าน ${shopName} แล้ว`,
-              },
+                shops: [shop || { name: shopName }],
+              }) as unknown as line.messagingApi.Message,
             ],
           });
           continue;
@@ -1502,18 +1571,22 @@ async function startServer() {
             continue;
           }
           if (!order.rider || order.rider.riderId !== rider.riderId || order.rider.status !== 'waiting') {
+            const staleShop = getShopById(order.shopId) || { name: order.shopName };
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${order.orderId}`,
+                  headerColor: '#5c635f',
                   text: `งานออเดอร์ #${order.orderId} ถูกมอบหมายให้ไรเดอร์ท่านอื่น หรือคุณตอบรับไปแล้วครับ`,
-                },
+                  shops: [staleShop],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
             continue;
           }
           const shop = getShopById(order.shopId);
+          const shopForMap = shop || { name: order.shopName };
           if (decision === 'accept') {
             const updatedOrder = assignOrderRider(order.orderId, {
               ...order.rider,
@@ -1534,17 +1607,22 @@ async function startServer() {
             if (updatedOrder) {
               await pushCustomerOrderMessage(updatedOrder, 'status_changed', baseUrl);
             }
-            const mapsLine =
+            const customerMapsUrl =
               order.delivery && typeof order.delivery.lat === 'number' && typeof order.delivery.lng === 'number'
-                ? `\nแผนที่: https://www.google.com/maps/search/?api=1&query=${order.delivery.lat.toFixed(6)},${order.delivery.lng.toFixed(6)}`
-                : '';
+                ? `https://www.google.com/maps/search/?api=1&query=${order.delivery.lat.toFixed(6)},${order.delivery.lng.toFixed(6)}`
+                : undefined;
             const acceptResp = (await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
-                  text: `ยืนยันรับงานออเดอร์ #${order.orderId} ร้าน ${order.shopName} เรียบร้อยแล้วครับ\nผู้รับ: ${order.delivery?.customerName || '-'} (${order.delivery?.phone || '-'})${order.delivery?.addressText ? `\nที่อยู่: ${order.delivery.addressText}` : ''}${mapsLine}\n\nเมื่อส่งมอบแล้ว กดตอบกลับ (Quote) ข้อความนี้พร้อมแนบรูปหลักฐาน เพื่อเปลี่ยนสถานะเป็น "ส่งมอบแล้ว" อัตโนมัติครับ`,
-                },
+                riderInfoWithShopMapFlex({
+                  title: `ยืนยันรับงาน #${order.orderId}`,
+                  headerColor: '#068448',
+                  text: `ยืนยันรับงานออเดอร์ #${order.orderId} ร้าน ${order.shopName} เรียบร้อยแล้วครับ${shop?.addressText ? `\nที่ตั้งร้าน: ${shop.addressText}` : ''}\nผู้รับ: ${order.delivery?.customerName || '-'} (${order.delivery?.phone || '-'})${order.delivery?.addressText ? `\nที่อยู่ผู้รับ: ${order.delivery.addressText}` : ''}\n\nเมื่อส่งมอบแล้ว กดตอบกลับ (Quote) ข้อความนี้พร้อมแนบรูปหลักฐาน เพื่อเปลี่ยนสถานะเป็น "ส่งมอบแล้ว" อัตโนมัติครับ`,
+                  shops: [shopForMap],
+                  extraButtons: customerMapsUrl
+                    ? [{ label: 'ดู Google Maps ลูกค้า', uri: customerMapsUrl }]
+                    : [],
+                }) as unknown as line.messagingApi.Message,
               ],
             })) as { sentMessages?: Array<{ id?: string }> } | undefined;
             for (const sm of acceptResp?.sentMessages || []) {
@@ -1581,10 +1659,12 @@ async function startServer() {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ปฏิเสธงาน #${order.orderId}`,
+                  headerColor: '#5c635f',
                   text: `รับทราบครับ คุณปฏิเสธงานออเดอร์ #${order.orderId} แล้ว ระบบแจ้งให้ร้านค้าเลือกไรเดอร์ท่านอื่นเรียบร้อยครับ`,
-                },
+                  shops: [shopForMap],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
           }
@@ -1594,15 +1674,20 @@ async function startServer() {
         if (pbAction === 'riderProofOrder') {
           const orderId = pbQuery.get('orderId') || '';
           const proofToken = pbQuery.get('proofToken') || '';
+          const fallbackOrder = getOrderById(orderId);
+          const fallbackShops = fallbackOrder
+            ? [getShopById(fallbackOrder.shopId) || { name: fallbackOrder.shopName }]
+            : getRiderShops(userId);
           const pending = getPendingProofImage(proofToken);
           if (!pending || pending.lineUserId !== userId) {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  headerColor: '#b91c1c',
                   text: 'ลิงก์เลือกรูปหมดอายุแล้ว กรุณาส่งรูปหลักฐานอีกครั้งโดยตอบกลับข้อความของออเดอร์นั้นครับ',
-                },
+                  shops: fallbackShops,
+                }) as unknown as line.messagingApi.Message,
               ],
             });
             continue;
@@ -1611,19 +1696,27 @@ async function startServer() {
           if (!order) {
             await lineClient.replyMessage({
               replyToken: event.replyToken,
-              messages: [{ type: 'text', text: 'ไม่พบงานจัดส่งนี้ในบัญชีไรเดอร์ของคุณ' }],
+              messages: [
+                riderInfoWithShopMapFlex({
+                  headerColor: '#b91c1c',
+                  text: 'ไม่พบงานจัดส่งนี้ในบัญชีไรเดอร์ของคุณ',
+                  shops: fallbackShops,
+                }) as unknown as line.messagingApi.Message,
+              ],
             });
             continue;
           }
+          const orderShop = getShopById(order.shopId) || { name: order.shopName };
           if (order.status === 'completed') {
             deletePendingProofImage(proofToken);
             await lineClient.replyMessage({
               replyToken: event.replyToken,
               messages: [
-                {
-                  type: 'text',
+                riderInfoWithShopMapFlex({
+                  title: `ออเดอร์ #${order.orderId}`,
                   text: `ออเดอร์ #${order.orderId} ถูกเปลี่ยนเป็น "ส่งมอบแล้ว" ก่อนหน้านี้แล้วครับ`,
-                },
+                  shops: [orderShop],
+                }) as unknown as line.messagingApi.Message,
               ],
             });
             continue;
@@ -1633,12 +1726,14 @@ async function startServer() {
           await lineClient.replyMessage({
             replyToken: event.replyToken,
             messages: [
-              {
-                type: 'text',
+              riderInfoWithShopMapFlex({
+                title: completed ? `ส่งมอบสำเร็จ #${completed.orderId}` : `ออเดอร์ #${order.orderId}`,
+                headerColor: completed ? '#068448' : '#b91c1c',
                 text: completed
                   ? `บันทึกรูปหลักฐานและเปลี่ยนสถานะออเดอร์ #${completed.orderId} เป็น "ส่งมอบแล้ว" เรียบร้อยครับ ขอบคุณครับ`
                   : 'ไม่สามารถอัปเดตสถานะออเดอร์ได้ กรุณาลองใหม่อีกครั้ง',
-              },
+                shops: [orderShop],
+              }) as unknown as line.messagingApi.Message,
             ],
           });
           continue;

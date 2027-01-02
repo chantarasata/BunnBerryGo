@@ -936,7 +936,136 @@ export const RICH_MENU_IMAGES = {
 
 export const RICH_MENU_SPECS = buildRichMenuSpecs();
 
-export function riderInviteFlex(shopName: string, rider: Rider) {
+export interface ShopMapTarget {
+  shopId?: string;
+  name: string;
+  addressText?: string;
+  lat?: number;
+  lng?: number;
+}
+
+export function buildShopGoogleMapsUrl(shop?: ShopMapTarget | null): string | null {
+  if (!shop) return null;
+  if (
+    typeof shop.lat === 'number' &&
+    typeof shop.lng === 'number' &&
+    Number.isFinite(shop.lat) &&
+    Number.isFinite(shop.lng)
+  ) {
+    return `https://www.google.com/maps/search/?api=1&query=${shop.lat.toFixed(6)},${shop.lng.toFixed(6)}`;
+  }
+  if (shop.addressText && shop.addressText.trim()) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.addressText.trim())}`;
+  }
+  if (shop.name && shop.name.trim()) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.name.trim())}`;
+  }
+  return null;
+}
+
+function buildShopMapButtons(shops: Array<ShopMapTarget | null | undefined>) {
+  const seen = new Set<string>();
+  const valid: Array<{ name: string; url: string }> = [];
+  for (const s of shops) {
+    if (!s) continue;
+    const url = buildShopGoogleMapsUrl(s);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    valid.push({ name: s.name || 'ร้านค้า', url });
+  }
+  const single = valid.length === 1;
+  return valid.slice(0, 4).map((entry) => ({
+    type: 'button' as const,
+    style: 'link' as const,
+    height: 'sm' as const,
+    action: {
+      type: 'uri' as const,
+      label: (single ? 'ดู Google Maps ร้านค้า' : `แผนที่ร้าน ${entry.name}`).slice(0, 40),
+      uri: entry.url,
+    },
+  }));
+}
+
+export function riderInfoWithShopMapFlex(params: {
+  title?: string;
+  headerColor?: string;
+  text: string;
+  shops?: Array<ShopMapTarget | null | undefined>;
+  extraButtons?: Array<{ label: string; uri: string }>;
+}) {
+  const mapButtons = buildShopMapButtons(params.shops || []);
+  const extraBtns = (params.extraButtons || [])
+    .filter((b) => b.uri)
+    .slice(0, 2)
+    .map((b) => ({
+      type: 'button' as const,
+      style: 'link' as const,
+      height: 'sm' as const,
+      action: {
+        type: 'uri' as const,
+        label: b.label.slice(0, 40),
+        uri: b.uri,
+      },
+    }));
+  const footerContents = [...mapButtons, ...extraBtns];
+
+  return {
+    type: 'flex' as const,
+    altText: params.text.replace(/\s+/g, ' ').trim().slice(0, 380) || 'แจ้งเตือนสำหรับไรเดอร์',
+    contents: {
+      type: 'bubble' as const,
+      ...(params.title
+        ? {
+            header: {
+              type: 'box' as const,
+              layout: 'vertical' as const,
+              backgroundColor: params.headerColor || '#068448',
+              paddingAll: 'md' as const,
+              contents: [
+                {
+                  type: 'text' as const,
+                  text: params.title,
+                  color: '#FFFFFF',
+                  weight: 'bold' as const,
+                  size: 'sm' as const,
+                  wrap: true,
+                },
+              ],
+            },
+          }
+        : {}),
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'xs' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: params.text,
+            size: 'sm' as const,
+            color: '#171918',
+            wrap: true,
+          },
+        ],
+      },
+      ...(footerContents.length > 0
+        ? {
+            footer: {
+              type: 'box' as const,
+              layout: 'vertical' as const,
+              spacing: 'xs' as const,
+              contents: footerContents,
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+export function riderInviteFlex(shopName: string, rider: Rider, shop?: ShopMapTarget | null) {
+  const shopMapButtons = buildShopMapButtons([
+    shop || { name: shopName },
+  ]);
   return {
     type: 'flex' as const,
     altText: `ร้าน ${shopName} เพิ่มคุณเป็นไรเดอร์ของร้าน กรุณากดคอนเฟิร์ม`,
@@ -989,6 +1118,17 @@ export function riderInviteFlex(shopName: string, rider: Rider) {
             size: 'xs' as const,
             color: '#5c635f',
           },
+          ...(shop?.addressText
+            ? [
+                {
+                  type: 'text' as const,
+                  text: `ที่ตั้งร้าน: ${shop.addressText}`,
+                  size: 'xs' as const,
+                  color: '#5c635f',
+                  wrap: true,
+                },
+              ]
+            : []),
         ],
       },
       footer: {
@@ -996,6 +1136,7 @@ export function riderInviteFlex(shopName: string, rider: Rider) {
         layout: 'vertical' as const,
         spacing: 'sm' as const,
         contents: [
+          ...shopMapButtons,
           {
             type: 'button' as const,
             style: 'primary' as const,
@@ -1025,7 +1166,7 @@ export function riderInviteFlex(shopName: string, rider: Rider) {
   };
 }
 
-export function riderJobOfferFlex(order: Order, rider: Rider) {
+export function riderJobOfferFlex(order: Order, rider: Rider, shop?: ShopMapTarget | null) {
   const itemLines = order.items.map((i) => ({
     type: 'text' as const,
     text: `- ${i.name} x${i.qty}`,
@@ -1033,6 +1174,10 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
     color: '#374151',
     wrap: true,
   }));
+
+  const shopMapButtons = buildShopMapButtons([
+    shop || { name: order.shopName },
+  ]);
 
   const delivery = order.delivery;
   const mapsUrl =
@@ -1094,6 +1239,17 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
             color: '#5c635f',
             margin: 'xs' as const,
           },
+          ...(shop?.addressText
+            ? [
+                {
+                  type: 'text' as const,
+                  text: `ที่ตั้งร้าน: ${shop.addressText}`,
+                  size: 'xs' as const,
+                  color: '#5c635f',
+                  wrap: true,
+                },
+              ]
+            : []),
           { type: 'separator' as const, margin: 'sm' as const },
           ...itemLines,
           { type: 'separator' as const, margin: 'sm' as const },
@@ -1139,6 +1295,7 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
         layout: 'vertical' as const,
         spacing: 'sm' as const,
         contents: [
+          ...shopMapButtons,
           ...(mapsUrl
             ? [
                 {
@@ -1147,7 +1304,7 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
                   height: 'sm' as const,
                   action: {
                     type: 'uri' as const,
-                    label: 'เปิดแผนที่ Google Maps',
+                    label: 'ดู Google Maps ลูกค้า',
                     uri: mapsUrl,
                   },
                 },
@@ -1182,7 +1339,11 @@ export function riderJobOfferFlex(order: Order, rider: Rider) {
   };
 }
 
-export function riderSelectProofOrderFlex(orders: Order[], proofToken: string) {
+export function riderSelectProofOrderFlex(
+  orders: Order[],
+  proofToken: string,
+  shops?: Array<ShopMapTarget | null | undefined>
+) {
   const buttons = orders.slice(0, 8).map((order) => {
     const customerLabel = order.delivery?.customerName ? ` · ${order.delivery.customerName}` : '';
     const label = `#${order.orderId}${customerLabel}`.slice(0, 40);
@@ -1199,6 +1360,10 @@ export function riderSelectProofOrderFlex(orders: Order[], proofToken: string) {
       },
     };
   });
+
+  const shopMapButtons = buildShopMapButtons(
+    shops && shops.length > 0 ? shops : orders.map((o) => ({ name: o.shopName }))
+  );
 
   return {
     type: 'flex' as const,
@@ -1238,10 +1403,11 @@ export function riderSelectProofOrderFlex(orders: Order[], proofToken: string) {
         type: 'box' as const,
         layout: 'vertical' as const,
         spacing: 'sm' as const,
-        contents: buttons,
+        contents: [...buttons, ...shopMapButtons],
       },
     },
   };
 }
+
 
 
