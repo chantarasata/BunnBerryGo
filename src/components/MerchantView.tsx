@@ -564,17 +564,19 @@ export function MerchantView({
               ))}
             </select>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setShopFormError(null);
-              setShowNewShop(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>ลงทะเบียนร้านใหม่</span>
-          </button>
+          {myShops.length === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShopFormError(null);
+                setShowNewShop(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ลงทะเบียนร้านใหม่</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1590,7 +1592,7 @@ export function MerchantView({
       )}
 
       {/* Modal: Register New Shop */}
-      {showNewShop && (
+      {myShops.length === 0 && showNewShop && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-black/40" onClick={() => setShowNewShop(false)} aria-hidden="true" />
           <form
