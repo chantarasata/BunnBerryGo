@@ -4,6 +4,8 @@ import {
   Calendar,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
@@ -17,6 +19,7 @@ import {
   Store,
   Trash2,
   UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { MenuItem, MenuType, Order, OrderStatus, Rider, Shop } from '../types';
@@ -214,6 +217,10 @@ export function MerchantView({
   const [assignBusyId, setAssignBusyId] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
 
+  // Rider payout summary state
+  const [payoutScope, setPayoutScope] = useState<'today' | 'all'>('all');
+  const [expandedPayoutRiderId, setExpandedPayoutRiderId] = useState<string | null>(null);
+
   const shopMenu = useMemo(
     () => (currentShop ? menuItems.filter((m) => m.shopId === currentShop.shopId) : []),
     [menuItems, currentShop]
@@ -241,6 +248,80 @@ export function MerchantView({
 
   const visibleOrders = orderScope === 'today' ? todayOrders : shopOrders;
   const todayRevenue = todayOrders.reduce((sum, o) => sum + o.total, 0);
+
+  const riderPayoutSummary = useMemo(() => {
+    const eligibleOrders = shopOrders.filter((o) => {
+      if (o.status !== 'completed') return false;
+      if (!o.rider || o.rider.status !== 'accepted' || !o.rider.riderId) return false;
+      if (payoutScope === 'today') {
+        return isToday(o.deliveredAt || o.createdAt);
+      }
+      return true;
+    });
+
+    const grouped = new Map<
+      string,
+      {
+        riderId: string;
+        name: string;
+        phone: string;
+        isActive: boolean;
+        jobs: Order[];
+        totalFee: number;
+      }
+    >();
+
+    for (const r of shopRiders) {
+      grouped.set(r.riderId, {
+        riderId: r.riderId,
+        name: r.name,
+        phone: r.phone,
+        isActive: true,
+        jobs: [],
+        totalFee: 0,
+      });
+    }
+
+    for (const o of eligibleOrders) {
+      const riderInfo = o.rider!;
+      const fee =
+        typeof o.shippingFee === 'number' && Number.isFinite(o.shippingFee) && o.shippingFee > 0
+          ? o.shippingFee
+          : 0;
+      const existing = grouped.get(riderInfo.riderId);
+      if (existing) {
+        existing.jobs.push(o);
+        existing.totalFee += fee;
+      } else {
+        grouped.set(riderInfo.riderId, {
+          riderId: riderInfo.riderId,
+          name: riderInfo.riderName || 'ไรเดอร์',
+          phone: riderInfo.riderPhone || '',
+          isActive: false,
+          jobs: [o],
+          totalFee: fee,
+        });
+      }
+    }
+
+    const rows = Array.from(grouped.values())
+      .map((row) => ({
+        ...row,
+        jobs: [...row.jobs].sort(
+          (a, b) => (b.deliveredAt || b.createdAt) - (a.deliveredAt || a.createdAt)
+        ),
+      }))
+      .sort((a, b) => {
+        if (b.totalFee !== a.totalFee) return b.totalFee - a.totalFee;
+        if (b.jobs.length !== a.jobs.length) return b.jobs.length - a.jobs.length;
+        return a.name.localeCompare(b.name, 'th');
+      });
+
+    const totalJobs = eligibleOrders.length;
+    const totalPayout = rows.reduce((sum, r) => sum + r.totalFee, 0);
+
+    return { rows, totalJobs, totalPayout };
+  }, [shopOrders, shopRiders, payoutScope]);
 
   function buildOaLink(inviteMessage: string): string | undefined {
     if (!lineBasicId || !/^@[a-zA-Z0-9._-]+$/.test(lineBasicId)) return undefined;
@@ -1450,9 +1531,186 @@ export function MerchantView({
             </div>
           )}
 
-          {/* Tab 3: Rider List & LINE Invite */}
+          {/* Tab 3: Rider List, Payout Summary & LINE Invite */}
           {tab === 'riders' && (
             <div className="space-y-6">
+              {/* Rider Payout Summary */}
+              <div className="bg-white border border-[#e4e6e1] rounded-lg overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 border-b border-[#e4e6e1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#f8f8f6]">
+                  <div className="space-y-0.5">
+                    <h2 className="text-base font-semibold text-[#171918] flex items-center gap-2">
+                      <Wallet className="w-4 h-4 text-[#068448]" />
+                      <span>สรุปยอดที่ต้องจ่ายให้ไรเดอร์</span>
+                    </h2>
+                    <p className="text-xs text-[#5c635f]">
+                      คำนวณจากงานที่ไรเดอร์กดรับและส่งมอบเรียบร้อยแล้ว โดยใช้ค่าส่งตามแต่ละรายการสั่งซื้อ
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 p-1 bg-[#eceee9] rounded-md text-xs self-start sm:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPayoutScope('today')}
+                      className={`px-3 py-1 rounded font-medium cursor-pointer transition-colors ${
+                        payoutScope === 'today'
+                          ? 'bg-white text-[#171918] shadow-sm'
+                          : 'text-[#5c635f] hover:text-[#171918]'
+                      }`}
+                    >
+                      วันนี้
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayoutScope('all')}
+                      className={`px-3 py-1 rounded font-medium cursor-pointer transition-colors ${
+                        payoutScope === 'all'
+                          ? 'bg-white text-[#171918] shadow-sm'
+                          : 'text-[#5c635f] hover:text-[#171918]'
+                      }`}
+                    >
+                      ทั้งหมด
+                    </button>
+                  </div>
+                </div>
+
+                {/* Totals strip */}
+                <div className="grid grid-cols-2 divide-x divide-[#e4e6e1] border-b border-[#e4e6e1]">
+                  <div className="px-4 sm:px-6 py-3.5">
+                    <p className="text-xs text-[#5c635f]">
+                      งานที่ส่งมอบแล้ว{payoutScope === 'today' ? ' (วันนี้)' : ' (ทั้งหมด)'}
+                    </p>
+                    <p className="font-mono text-xl font-semibold text-[#171918] tabular-nums mt-0.5">
+                      {riderPayoutSummary.totalJobs}
+                      <span className="text-xs font-sans font-normal text-[#5c635f] ml-1">งาน</span>
+                    </p>
+                  </div>
+                  <div className="px-4 sm:px-6 py-3.5">
+                    <p className="text-xs text-[#5c635f]">ยอดรวมค่าส่งที่ต้องจ่าย</p>
+                    <p className="font-mono text-xl font-semibold text-[#068448] tabular-nums mt-0.5">
+                      {formatBaht(riderPayoutSummary.totalPayout)}
+                    </p>
+                  </div>
+                </div>
+
+                {riderPayoutSummary.rows.length === 0 ? (
+                  <div className="py-10 px-4 text-center space-y-1">
+                    <p className="text-sm font-medium text-[#171918]">ยังไม่มีข้อมูลยอดค่าส่งไรเดอร์</p>
+                    <p className="text-xs text-[#5c635f]">
+                      เมื่อมีงานที่ไรเดอร์รับและส่งมอบเรียบร้อยแล้ว ยอดที่ต้องจ่ายจะแสดงที่นี่อัตโนมัติ
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#e4e6e1]">
+                    {riderPayoutSummary.rows.map((row) => {
+                      const isExpanded = expandedPayoutRiderId === row.riderId;
+                      return (
+                        <li key={`payout-${row.riderId}`} className="bg-white">
+                          <div className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-semibold text-[#171918]">{row.name}</span>
+                                {!row.isActive && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded bg-[#f1f2ee] text-[#5c635f]">
+                                    ลบออกจากรายชื่อแล้ว
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#5c635f] font-mono">
+                                {row.phone ? `โทร ${formatPhone(row.phone)} · ` : ''}
+                                ส่งมอบแล้ว {row.jobs.length} งาน
+                              </p>
+                            </div>
+
+                            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                              <div className="text-left sm:text-right">
+                                <p className="text-[11px] text-[#5c635f]">ยอดต้องจ่าย</p>
+                                <p
+                                  className={`font-mono text-base font-semibold tabular-nums ${
+                                    row.totalFee > 0 ? 'text-[#068448]' : 'text-[#5c635f]'
+                                  }`}
+                                >
+                                  {formatBaht(row.totalFee)}
+                                </p>
+                              </div>
+                              {row.jobs.length > 0 && (
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={() =>
+                                    setExpandedPayoutRiderId((prev) =>
+                                      prev === row.riderId ? null : row.riderId
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#171918] bg-[#f8f8f6] border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] cursor-pointer whitespace-nowrap"
+                                >
+                                  <span>{isExpanded ? 'ซ่อนรายการ' : 'ดูรายการ'}</span>
+                                  {isExpanded ? (
+                                    <ChevronUp className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <ChevronDown className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isExpanded && row.jobs.length > 0 && (
+                            <div className="px-4 sm:px-6 pb-4 pt-1 bg-[#f8f8f6] border-t border-[#e4e6e1]">
+                              <div className="divide-y divide-[#e4e6e1]">
+                                {row.jobs.map((job) => {
+                                  const jobFee =
+                                    typeof job.shippingFee === 'number' &&
+                                    Number.isFinite(job.shippingFee) &&
+                                    job.shippingFee > 0
+                                      ? job.shippingFee
+                                      : 0;
+                                  return (
+                                    <div
+                                      key={`payout-job-${job.orderId}`}
+                                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                                    >
+                                      <div className="min-w-0 space-y-0.5">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <a
+                                            href={`#order-${job.orderId}`}
+                                            onClick={(e) => {
+                                              e.preventDefault();
+                                              onOpenQr(job);
+                                            }}
+                                            className="font-mono font-semibold text-[#068448] hover:underline inline-flex items-center gap-1"
+                                          >
+                                            <span>#{job.orderId}</span>
+                                            <ExternalLink className="w-3 h-3" />
+                                          </a>
+                                          {job.deliveryType && (
+                                            <span className="text-[#5c635f]">
+                                              {deliveryTypeLabel(job.deliveryType)}
+                                              {job.deliveryType === 'instant' &&
+                                              typeof job.distanceKm === 'number'
+                                                ? ` (${job.distanceKm.toFixed(1)} กม.)`
+                                                : ''}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-[11px] text-[#5c635f]">
+                                          ส่งมอบเมื่อ {formatThaiDateTime(job.deliveredAt || job.createdAt)}
+                                        </p>
+                                      </div>
+                                      <span className="font-mono font-semibold text-[#171918] tabular-nums shrink-0">
+                                        {formatBaht(jobFee)}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
               <form
                 onSubmit={handleAddRider}
                 className="max-w-xl bg-white border border-[#e4e6e1] rounded-lg p-5 sm:p-6 space-y-4"
