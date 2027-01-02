@@ -74,6 +74,18 @@ import {
   type DeliveryType,
   type PreorderSlot,
 } from './src/lib/shipping.ts';
+import {
+  ALL_WEEKDAYS,
+  DEFAULT_CLOSE_TIME,
+  DEFAULT_OPEN_TIME,
+  getEffectiveCloseTime,
+  getEffectiveManualStatus,
+  getEffectiveOpenDays,
+  getEffectiveOpenTime,
+  getShopOpenState,
+  isValidTimeHHMM,
+  sanitizeOpenDays,
+} from './src/lib/shopHours.ts';
 import type {
   LineQuickReplyItem,
   LineSimMessage,
@@ -410,6 +422,10 @@ async function performCheckout(
     }
   }
 
+  const shopOpenState = getShopOpenState(shop);
+  if (!shopOpenState.isOpen) {
+    throw new Error(`ร้านค้าปิดทำการในขณะนี้ (${shopOpenState.label}) · ${shopOpenState.scheduleText}`);
+  }
   const normalizedType: DeliveryType = deliveryType === 'instant' ? 'instant' : 'preorder';
   const shopAllowsPreorder = shop.allowPreorder !== false;
   const shopAllowsInstant = shop.allowInstant !== false;
@@ -1329,6 +1345,10 @@ async function startServer() {
       allowPreorder,
       allowInstant,
       preorderSlots,
+      openDays,
+      openTime,
+      closeTime,
+      manualStatus,
     } = req.body as {
       ownerUserId?: string;
       name?: string;
@@ -1341,6 +1361,10 @@ async function startServer() {
       allowPreorder?: boolean;
       allowInstant?: boolean;
       preorderSlots?: string[];
+      openDays?: number[];
+      openTime?: string;
+      closeTime?: string;
+      manualStatus?: 'auto' | 'open' | 'closed';
     };
     const cleanOwnerUserId = sanitizeLineUserId(ownerUserId) || DEFAULT_USER_ID;
     if (!name || !name.trim()) {
@@ -1365,6 +1389,23 @@ async function startServer() {
       return;
     }
     const nextPreorderSlots = sanitizedSlots.length > 0 ? sanitizedSlots : [...PREORDER_SLOTS];
+    const nextOpenDays =
+      openDays !== undefined ? sanitizeOpenDays(openDays) : [...ALL_WEEKDAYS];
+    if (nextOpenDays.length === 0) {
+      res.status(400).json({ error: 'กรุณาเลือกวันเปิดร้านอย่างน้อย 1 วัน' });
+      return;
+    }
+    if (openTime !== undefined && !isValidTimeHHMM(openTime)) {
+      res.status(400).json({ error: 'รูปแบบเวลาเปิดร้านไม่ถูกต้อง (ตัวอย่าง 08:00)' });
+      return;
+    }
+    if (closeTime !== undefined && !isValidTimeHHMM(closeTime)) {
+      res.status(400).json({ error: 'รูปแบบเวลาปิดร้านไม่ถูกต้อง (ตัวอย่าง 20:00)' });
+      return;
+    }
+    const nextOpenTime = openTime !== undefined ? openTime.trim() : DEFAULT_OPEN_TIME;
+    const nextCloseTime = closeTime !== undefined ? closeTime.trim() : DEFAULT_CLOSE_TIME;
+    const nextManualStatus = getEffectiveManualStatus(manualStatus);
     ensureCustomer(cleanOwnerUserId);
     const parsedLat = lat !== undefined ? Number(lat) : undefined;
     const parsedLng = lng !== undefined ? Number(lng) : undefined;
@@ -1375,6 +1416,10 @@ async function startServer() {
       allowPreorder: nextAllowPreorder,
       allowInstant: nextAllowInstant,
       preorderSlots: nextPreorderSlots,
+      openDays: nextOpenDays,
+      openTime: nextOpenTime,
+      closeTime: nextCloseTime,
+      manualStatus: nextManualStatus,
     });
     try {
       const qr = await generateShopPromptPayQR(shop.shopId, cleanPP);
@@ -1398,6 +1443,10 @@ async function startServer() {
       allowPreorder,
       allowInstant,
       preorderSlots,
+      openDays,
+      openTime,
+      closeTime,
+      manualStatus,
     } = req.body as {
       userId?: string;
       name?: string;
@@ -1410,6 +1459,10 @@ async function startServer() {
       allowPreorder?: boolean;
       allowInstant?: boolean;
       preorderSlots?: string[];
+      openDays?: number[];
+      openTime?: string;
+      closeTime?: string;
+      manualStatus?: 'auto' | 'open' | 'closed';
     };
     const existing = getShopById(req.params.shopId);
     if (!existing) {
@@ -1441,6 +1494,28 @@ async function startServer() {
     }
     const nextPreorderSlots =
       candidateSlots.length > 0 ? candidateSlots : getEffectivePreorderSlots(existing.preorderSlots);
+    const nextOpenDays =
+      openDays !== undefined ? sanitizeOpenDays(openDays) : getEffectiveOpenDays(existing.openDays);
+    if (nextOpenDays.length === 0) {
+      res.status(400).json({ error: 'กรุณาเลือกวันเปิดร้านอย่างน้อย 1 วัน' });
+      return;
+    }
+    if (openTime !== undefined && !isValidTimeHHMM(openTime)) {
+      res.status(400).json({ error: 'รูปแบบเวลาเปิดร้านไม่ถูกต้อง (ตัวอย่าง 08:00)' });
+      return;
+    }
+    if (closeTime !== undefined && !isValidTimeHHMM(closeTime)) {
+      res.status(400).json({ error: 'รูปแบบเวลาปิดร้านไม่ถูกต้อง (ตัวอย่าง 20:00)' });
+      return;
+    }
+    const nextOpenTime =
+      openTime !== undefined ? openTime.trim() : getEffectiveOpenTime(existing.openTime);
+    const nextCloseTime =
+      closeTime !== undefined ? closeTime.trim() : getEffectiveCloseTime(existing.closeTime);
+    const nextManualStatus =
+      manualStatus !== undefined
+        ? getEffectiveManualStatus(manualStatus)
+        : getEffectiveManualStatus(existing.manualStatus);
     let cleanPP: string | undefined;
     if (promptpayId !== undefined) {
       cleanPP = sanitizePromptPayId(promptpayId);
@@ -1473,6 +1548,10 @@ async function startServer() {
       allowPreorder: nextAllowPreorder,
       allowInstant: nextAllowInstant,
       preorderSlots: nextPreorderSlots,
+      openDays: nextOpenDays,
+      openTime: nextOpenTime,
+      closeTime: nextCloseTime,
+      manualStatus: nextManualStatus,
     });
     if (!updated) {
       res.status(404).json({ error: 'ไม่พบร้านค้า' });

@@ -14,6 +14,7 @@ import {
 } from '../lib/shipping';
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
+import { getShopOpenState } from '../lib/shopHours';
 
 interface CartDrawerProps {
   open: boolean;
@@ -108,6 +109,7 @@ export function CartDrawer({
 
   const allowPreorder = shop?.allowPreorder !== false;
   const allowInstant = shop?.allowInstant !== false;
+  const shopOpenState = getShopOpenState(shop);
   const availablePreorderSlots = useMemo(
     () => getEffectivePreorderSlots(shop?.preorderSlots),
     [shop?.preorderSlots]
@@ -155,6 +157,10 @@ export function CartDrawer({
   async function handleCheckout() {
     setError(null);
 
+    if (!shopOpenState.isOpen) {
+      setError(`ร้านค้าปิดทำการในขณะนี้ (${shopOpenState.label}) · ${shopOpenState.scheduleText}`);
+      return;
+    }
     if (deliveryType === 'preorder' && !allowPreorder) {
       setError('ร้านนี้ปิดให้บริการจัดส่งแบบพรีออเดอร์ชั่วคราว');
       return;
@@ -284,6 +290,12 @@ export function CartDrawer({
             </div>
           ) : (
             <div className="space-y-6 pb-4">
+              {!shopOpenState.isOpen && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 space-y-0.5">
+                  <p className="font-semibold">ร้านค้าปิดทำการในขณะนี้ ({shopOpenState.label})</p>
+                  <p>เวลาเปิดทำการ: {shopOpenState.scheduleText}</p>
+                </div>
+              )}
               {/* Cart items */}
               <ul className="divide-y divide-[#e4e6e1]">
                 {items.map((item) => (
@@ -787,11 +799,15 @@ export function CartDrawer({
             <div className="flex flex-col gap-1.5">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !shopOpenState.isOpen}
                 onClick={handleCheckout}
-                className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 transition-colors cursor-pointer"
+                className="w-full py-3 px-4 text-sm font-semibold text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                {busy ? 'กำลังสร้าง PromptPay QR...' : 'ยืนยันคำสั่งซื้อและสร้าง PromptPay QR'}
+                {!shopOpenState.isOpen
+                  ? `ร้านปิดทำการ (${shopOpenState.label})`
+                  : busy
+                  ? 'กำลังสร้าง PromptPay QR...'
+                  : 'ยืนยันคำสั่งซื้อและสร้าง PromptPay QR'}
               </button>
               <button
                 type="button"

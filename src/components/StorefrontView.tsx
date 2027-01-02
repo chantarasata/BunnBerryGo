@@ -5,6 +5,7 @@ import { formatBaht, formatPromptPay, getTodayWeekdayBangkok, menuTypeLabel } fr
 import { FoodImage } from './FoodImage';
 import { downloadQrPng } from '../lib/download';
 import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
+import { getShopOpenState } from '../lib/shopHours';
 
 const HERO_IMAGE = '/src/assets/images/hero_thai_kitchen_1798698764409.jpg';
 
@@ -177,20 +178,34 @@ export function StorefrontView({
             >
               ทุกร้านค้า ({shops.length})
             </button>
-            {shops.map((shop) => (
-              <button
-                key={shop.shopId}
-                type="button"
-                onClick={() => setSelectedShopId(shop.shopId)}
-                className={`px-3.5 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  selectedShopId === shop.shopId
-                    ? 'bg-[#171918] text-white'
-                    : 'bg-white border border-[#e4e6e1] text-[#5c635f] hover:text-[#171918]'
-                }`}
-              >
-                {shop.name}
-              </button>
-            ))}
+            {shops.map((shop) => {
+              const state = getShopOpenState(shop);
+              return (
+                <button
+                  key={shop.shopId}
+                  type="button"
+                  onClick={() => setSelectedShopId(shop.shopId)}
+                  className={`px-3.5 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    selectedShopId === shop.shopId
+                      ? 'bg-[#171918] text-white'
+                      : 'bg-white border border-[#e4e6e1] text-[#5c635f] hover:text-[#171918]'
+                  }`}
+                >
+                  <span>{shop.name}</span>
+                  {!state.isOpen && (
+                    <span
+                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                        selectedShopId === shop.shopId
+                          ? 'bg-white/20 text-white'
+                          : 'bg-red-50 text-red-700'
+                      }`}
+                    >
+                      ปิด
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-1 p-1 bg-[#f1f2ee] rounded-md self-start sm:self-auto shrink-0">
@@ -218,31 +233,46 @@ export function StorefrontView({
         </div>
 
         {/* Selected Shop Info Strip */}
-        {selectedShop && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 px-4 bg-[#f1f2ee] rounded-md text-sm">
-            <div>
-              <span className="font-semibold text-[#171918]">{selectedShop.name}</span>
-              {selectedShop.description && (
-                <span className="text-[#5c635f] ml-2">· {selectedShop.description}</span>
-              )}
+        {selectedShop && (() => {
+          const shopState = getShopOpenState(selectedShop);
+          return (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3 px-4 bg-[#f1f2ee] rounded-md text-sm">
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[#171918]">{selectedShop.name}</span>
+                  <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                      shopState.isOpen
+                        ? 'bg-[#e3f3ea] text-[#068448]'
+                        : 'bg-red-50 text-red-700 border border-red-200'
+                    }`}
+                  >
+                    {shopState.label}
+                  </span>
+                </div>
+                <p className="text-xs text-[#5c635f]">
+                  {shopState.scheduleText}
+                  {selectedShop.description ? ` · ${selectedShop.description}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="text-xs font-mono text-[#5c635f] whitespace-nowrap">
+                  PromptPay: {formatPromptPay(selectedShop.promptpayId)}
+                </span>
+                {selectedShop.promptpayQrUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setQrShop(selectedShop)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f8f8f6] cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#068448]" />
+                    <span>ดู QR ร้าน</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="text-xs font-mono text-[#5c635f] whitespace-nowrap">
-                PromptPay: {formatPromptPay(selectedShop.promptpayId)}
-              </span>
-              {selectedShop.promptpayQrUrl && (
-                <button
-                  type="button"
-                  onClick={() => setQrShop(selectedShop)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f8f8f6] cursor-pointer whitespace-nowrap"
-                >
-                  <QrCode className="w-3.5 h-3.5 text-[#068448]" />
-                  <span>ดู QR ร้าน</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* 3-Column Uniform Menu Grid */}
         {filteredItems.length === 0 ? (
@@ -254,6 +284,7 @@ export function StorefrontView({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredItems.map((item) => {
               const shop = shopMap.get(item.shopId);
+              const shopState = getShopOpenState(shop);
               const inCartQty = qtyInCart(item.itemId);
 
               return (
@@ -275,6 +306,12 @@ export function StorefrontView({
                       <span className={item.type === 'special' ? 'text-[#068448] font-medium shrink-0' : 'shrink-0'}>
                         {menuTypeLabel(item.type)}
                       </span>
+                      {!shopState.isOpen && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-red-600 font-medium shrink-0">ปิดร้าน</span>
+                        </>
+                      )}
                     </div>
                     <h3 className="text-base font-semibold text-[#171918] leading-snug">
                       {item.name}
@@ -291,11 +328,25 @@ export function StorefrontView({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onAddToCart(item, 1)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        disabled={!shopState.isOpen}
+                        onClick={() => {
+                          if (!shopState.isOpen) return;
+                          onAddToCart(item, 1);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                          shopState.isOpen
+                            ? 'text-white bg-[#068448] hover:bg-[#056b3a] cursor-pointer'
+                            : 'text-[#5c635f] bg-[#f1f2ee] border border-[#e4e6e1] cursor-not-allowed'
+                        }`}
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{inCartQty > 0 ? `เพิ่มอีก (${inCartQty})` : 'ใส่ตะกร้า'}</span>
+                        {shopState.isOpen && <Plus className="w-3.5 h-3.5" />}
+                        <span>
+                          {!shopState.isOpen
+                            ? 'ร้านปิด'
+                            : inCartQty > 0
+                            ? `เพิ่มอีก (${inCartQty})`
+                            : 'ใส่ตะกร้า'}
+                        </span>
                       </button>
                     </div>
                   </div>

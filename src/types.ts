@@ -6,6 +6,8 @@ export type OrderStatus = 'pending_payment' | 'paid' | 'preparing' | 'completed'
 
 export type DeliveryType = 'preorder' | 'instant';
 
+export type ShopManualStatus = 'auto' | 'open' | 'closed';
+
 export interface Shop {
   shopId: string;
   name: string;
@@ -20,6 +22,10 @@ export interface Shop {
   allowPreorder?: boolean;
   allowInstant?: boolean;
   preorderSlots?: string[];
+  openDays?: number[];
+  openTime?: string;
+  closeTime?: string;
+  manualStatus?: ShopManualStatus;
   createdAt: number;
 }
 

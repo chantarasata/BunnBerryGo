@@ -20,6 +20,14 @@ import {
   getEffectivePreorderSlots,
   sanitizePreorderSlots,
 } from '../src/lib/shipping.ts';
+import {
+  ALL_WEEKDAYS,
+  getEffectiveCloseTime,
+  getEffectiveManualStatus,
+  getEffectiveOpenDays,
+  getEffectiveOpenTime,
+  sanitizeOpenDays,
+} from '../src/lib/shopHours.ts';
 
 interface DatabaseSchema {
   shops: Record<string, Shop>;
@@ -354,10 +362,32 @@ function normalizeShopDeliveryFlags(shop: Shop): Shop {
   const allowPreorder = shop.allowPreorder !== false;
   const allowInstant = shop.allowInstant !== false;
   const preorderSlots = getEffectivePreorderSlots(shop.preorderSlots);
+  const openDays = getEffectiveOpenDays(shop.openDays);
+  const openTime = getEffectiveOpenTime(shop.openTime);
+  const closeTime = getEffectiveCloseTime(shop.closeTime);
+  const manualStatus = getEffectiveManualStatus(shop.manualStatus);
   if (!allowPreorder && !allowInstant) {
-    return { ...shop, allowPreorder: true, allowInstant: false, preorderSlots };
+    return {
+      ...shop,
+      allowPreorder: true,
+      allowInstant: false,
+      preorderSlots,
+      openDays,
+      openTime,
+      closeTime,
+      manualStatus,
+    };
   }
-  return { ...shop, allowPreorder, allowInstant, preorderSlots };
+  return {
+    ...shop,
+    allowPreorder,
+    allowInstant,
+    preorderSlots,
+    openDays,
+    openTime,
+    closeTime,
+    manualStatus,
+  };
 }
 
 // Shops
@@ -374,6 +404,10 @@ export function createShop(
     allowPreorder?: boolean;
     allowInstant?: boolean;
     preorderSlots?: string[];
+    openDays?: number[];
+    openTime?: string;
+    closeTime?: string;
+    manualStatus?: Shop['manualStatus'];
   }
 ): Shop {
   const shopId = nanoid(6);
@@ -383,6 +417,8 @@ export function createShop(
     location?.preorderSlots !== undefined
       ? sanitizePreorderSlots(location.preorderSlots)
       : [...PREORDER_SLOTS];
+  const sanitizedDays =
+    location?.openDays !== undefined ? sanitizeOpenDays(location.openDays) : [...ALL_WEEKDAYS];
   const shop: Shop = normalizeShopDeliveryFlags({
     shopId,
     name: name.trim(),
@@ -396,6 +432,10 @@ export function createShop(
     allowPreorder: rawAllowPreorder,
     allowInstant: rawAllowInstant,
     preorderSlots: sanitizedSlots.length > 0 ? sanitizedSlots : [...PREORDER_SLOTS],
+    openDays: sanitizedDays.length > 0 ? sanitizedDays : [...ALL_WEEKDAYS],
+    openTime: getEffectiveOpenTime(location?.openTime),
+    closeTime: getEffectiveCloseTime(location?.closeTime),
+    manualStatus: getEffectiveManualStatus(location?.manualStatus),
     createdAt: Date.now(),
   });
   db.shops[shopId] = shop;
@@ -419,6 +459,10 @@ export function updateShop(
       | 'allowPreorder'
       | 'allowInstant'
       | 'preorderSlots'
+      | 'openDays'
+      | 'openTime'
+      | 'closeTime'
+      | 'manualStatus'
     >
   >
 ): Shop | null {
@@ -432,6 +476,10 @@ export function updateShop(
     patch.preorderSlots !== undefined
       ? sanitizePreorderSlots(patch.preorderSlots)
       : getEffectivePreorderSlots(existing.preorderSlots);
+  const nextOpenDays =
+    patch.openDays !== undefined
+      ? sanitizeOpenDays(patch.openDays)
+      : getEffectiveOpenDays(existing.openDays);
   db.shops[shopId] = normalizeShopDeliveryFlags({
     ...existing,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
@@ -446,6 +494,19 @@ export function updateShop(
     allowInstant: nextAllowInstant,
     preorderSlots:
       nextPreorderSlots.length > 0 ? nextPreorderSlots : getEffectivePreorderSlots(existing.preorderSlots),
+    openDays: nextOpenDays.length > 0 ? nextOpenDays : getEffectiveOpenDays(existing.openDays),
+    openTime:
+      patch.openTime !== undefined
+        ? getEffectiveOpenTime(patch.openTime)
+        : getEffectiveOpenTime(existing.openTime),
+    closeTime:
+      patch.closeTime !== undefined
+        ? getEffectiveCloseTime(patch.closeTime)
+        : getEffectiveCloseTime(existing.closeTime),
+    manualStatus:
+      patch.manualStatus !== undefined
+        ? getEffectiveManualStatus(patch.manualStatus)
+        : getEffectiveManualStatus(existing.manualStatus),
   });
   save();
   return db.shops[shopId];

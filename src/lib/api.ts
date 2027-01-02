@@ -161,6 +161,10 @@ export const api = {
     allowPreorder?: boolean;
     allowInstant?: boolean;
     preorderSlots?: string[];
+    openDays?: number[];
+    openTime?: string;
+    closeTime?: string;
+    manualStatus?: Shop['manualStatus'];
   }) =>
     request<Shop>('/api/shops', {
       method: 'POST',
@@ -182,6 +186,10 @@ export const api = {
         | 'allowPreorder'
         | 'allowInstant'
         | 'preorderSlots'
+        | 'openDays'
+        | 'openTime'
+        | 'closeTime'
+        | 'manualStatus'
       >
     >
   ) =>

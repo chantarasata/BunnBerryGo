@@ -23,6 +23,18 @@ import {
   getEffectivePreorderSlots,
   type PreorderSlot,
 } from '../lib/shipping';
+import {
+  ALL_WEEKDAYS,
+  DEFAULT_CLOSE_TIME,
+  DEFAULT_OPEN_TIME,
+  getEffectiveCloseTime,
+  getEffectiveManualStatus,
+  getEffectiveOpenDays,
+  getEffectiveOpenTime,
+  getShopOpenState,
+  isValidTimeHHMM,
+  type ShopManualStatus,
+} from '../lib/shopHours';
 import { FoodImage } from './FoodImage';
 import { MapLocationPicker } from './MapLocationPicker';
 import { downloadQrPng } from '../lib/download';
@@ -75,6 +87,9 @@ export function MerchantView({
   const [newAllowPreorder, setNewAllowPreorder] = useState(true);
   const [newAllowInstant, setNewAllowInstant] = useState(true);
   const [newPreorderSlots, setNewPreorderSlots] = useState<PreorderSlot[]>([...PREORDER_SLOTS]);
+  const [newOpenDays, setNewOpenDays] = useState<number[]>([...ALL_WEEKDAYS]);
+  const [newOpenTime, setNewOpenTime] = useState(DEFAULT_OPEN_TIME);
+  const [newCloseTime, setNewCloseTime] = useState(DEFAULT_CLOSE_TIME);
   const [shopFormError, setShopFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -89,6 +104,12 @@ export function MerchantView({
   const [editAllowPreorder, setEditAllowPreorder] = useState(true);
   const [editAllowInstant, setEditAllowInstant] = useState(true);
   const [editPreorderSlots, setEditPreorderSlots] = useState<PreorderSlot[]>([...PREORDER_SLOTS]);
+  const [editOpenDays, setEditOpenDays] = useState<number[]>([...ALL_WEEKDAYS]);
+  const [editOpenTime, setEditOpenTime] = useState(DEFAULT_OPEN_TIME);
+  const [editCloseTime, setEditCloseTime] = useState(DEFAULT_CLOSE_TIME);
+  const [editManualStatus, setEditManualStatus] = useState<ShopManualStatus>('auto');
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
   const [editShopMsg, setEditShopMsg] = useState<string | null>(null);
   const [editShopIsError, setEditShopIsError] = useState(false);
   const [downloadingShopQr, setDownloadingShopQr] = useState(false);
@@ -116,6 +137,11 @@ export function MerchantView({
       setEditAllowPreorder(currentShop.allowPreorder !== false);
       setEditAllowInstant(currentShop.allowInstant !== false);
       setEditPreorderSlots(getEffectivePreorderSlots(currentShop.preorderSlots));
+      setEditOpenDays(getEffectiveOpenDays(currentShop.openDays));
+      setEditOpenTime(getEffectiveOpenTime(currentShop.openTime));
+      setEditCloseTime(getEffectiveCloseTime(currentShop.closeTime));
+      setEditManualStatus(getEffectiveManualStatus(currentShop.manualStatus));
+      setManualError(null);
       setEditShopMsg(null);
       setEditShopIsError(false);
     }
@@ -347,6 +373,41 @@ export function MerchantView({
     onChange(PREORDER_SLOTS.filter((s) => s === slot || current.includes(s)));
   }
 
+  function toggleOpenDay(
+    current: number[],
+    dayValue: number,
+    onChange: (next: number[]) => void,
+    onError: (msg: string) => void,
+    onClearError: () => void
+  ) {
+    if (current.includes(dayValue)) {
+      if (current.length <= 1) {
+        onError('ต้องเลือกวันเปิดร้านอย่างน้อย 1 วัน');
+        return;
+      }
+      onClearError();
+      onChange(sortWeekdays(current.filter((d) => d !== dayValue)));
+      return;
+    }
+    onClearError();
+    onChange(sortWeekdays([...current, dayValue]));
+  }
+
+  async function handleQuickManualStatus(nextStatus: ShopManualStatus) {
+    if (!currentShop) return;
+    setManualError(null);
+    setManualBusy(true);
+    try {
+      await api.updateShop(currentShop.shopId, { manualStatus: nextStatus });
+      setEditManualStatus(nextStatus);
+      await onRefresh();
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : 'ไม่สามารถเปลี่ยนสถานะร้านค้าได้');
+    } finally {
+      setManualBusy(false);
+    }
+  }
+
   async function handleCreateShop(e: React.FormEvent) {
     e.preventDefault();
     setShopFormError(null);
@@ -356,6 +417,14 @@ export function MerchantView({
     }
     if (newAllowPreorder && newPreorderSlots.length === 0) {
       setShopFormError('กรุณาเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา');
+      return;
+    }
+    if (newOpenDays.length === 0) {
+      setShopFormError('กรุณาเลือกวันเปิดร้านอย่างน้อย 1 วัน');
+      return;
+    }
+    if (!isValidTimeHHMM(newOpenTime) || !isValidTimeHHMM(newCloseTime)) {
+      setShopFormError('กรุณาระบุเวลาเปิด-ปิดร้านให้ถูกต้อง');
       return;
     }
     setSaving(true);
@@ -370,6 +439,10 @@ export function MerchantView({
         allowPreorder: newAllowPreorder,
         allowInstant: newAllowInstant,
         preorderSlots: newPreorderSlots.length > 0 ? newPreorderSlots : [...PREORDER_SLOTS],
+        openDays: newOpenDays,
+        openTime: newOpenTime,
+        closeTime: newCloseTime,
+        manualStatus: 'auto',
       });
       await onRefresh();
       setActiveShopId(created.shopId);
@@ -382,6 +455,9 @@ export function MerchantView({
       setNewAllowPreorder(true);
       setNewAllowInstant(true);
       setNewPreorderSlots([...PREORDER_SLOTS]);
+      setNewOpenDays([...ALL_WEEKDAYS]);
+      setNewOpenTime(DEFAULT_OPEN_TIME);
+      setNewCloseTime(DEFAULT_CLOSE_TIME);
       setShowNewShop(false);
       setTab('menu');
     } catch (err) {
@@ -406,6 +482,16 @@ export function MerchantView({
       setEditShopMsg('กรุณาเลือกช่วงเวลาพรีออเดอร์อย่างน้อย 1 ช่วงเวลา');
       return;
     }
+    if (editOpenDays.length === 0) {
+      setEditShopIsError(true);
+      setEditShopMsg('กรุณาเลือกวันเปิดร้านอย่างน้อย 1 วัน');
+      return;
+    }
+    if (!isValidTimeHHMM(editOpenTime) || !isValidTimeHHMM(editCloseTime)) {
+      setEditShopIsError(true);
+      setEditShopMsg('กรุณาระบุเวลาเปิด-ปิดร้านให้ถูกต้อง');
+      return;
+    }
     setSaving(true);
     try {
       await api.updateShop(currentShop.shopId, {
@@ -418,10 +504,14 @@ export function MerchantView({
         allowPreorder: editAllowPreorder,
         allowInstant: editAllowInstant,
         preorderSlots: editPreorderSlots.length > 0 ? editPreorderSlots : [...PREORDER_SLOTS],
+        openDays: editOpenDays,
+        openTime: editOpenTime,
+        closeTime: editCloseTime,
+        manualStatus: editManualStatus,
       });
       await onRefresh();
       setEditShopIsError(false);
-      setEditShopMsg('บันทึกข้อมูลร้าน รูปแบบการจัดส่ง รอบพรีออเดอร์ พิกัด และ PromptPay เรียบร้อยแล้ว');
+      setEditShopMsg('บันทึกข้อมูลร้าน วัน-เวลาเปิดปิด รูปแบบการจัดส่ง พิกัด และ PromptPay เรียบร้อยแล้ว');
     } catch (err) {
       setEditShopIsError(true);
       setEditShopMsg(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
@@ -458,6 +548,10 @@ export function MerchantView({
                   setEditAllowPreorder(nextShop.allowPreorder !== false);
                   setEditAllowInstant(nextShop.allowInstant !== false);
                   setEditPreorderSlots(getEffectivePreorderSlots(nextShop.preorderSlots));
+                  setEditOpenDays(getEffectiveOpenDays(nextShop.openDays));
+                  setEditOpenTime(getEffectiveOpenTime(nextShop.openTime));
+                  setEditCloseTime(getEffectiveCloseTime(nextShop.closeTime));
+                  setEditManualStatus(getEffectiveManualStatus(nextShop.manualStatus));
                 }
               }}
               aria-label="เลือกร้านค้า"
@@ -504,6 +598,74 @@ export function MerchantView({
         </div>
       ) : (
         <>
+          {/* Quick Manual Open/Close Status Bar */}
+          {(() => {
+            const state = getShopOpenState(currentShop);
+            return (
+              <div className="p-4 sm:px-6 bg-white border border-[#e4e6e1] rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${
+                        state.isOpen ? 'bg-[#068448]' : 'bg-red-500'
+                      }`}
+                    />
+                    <span className="text-sm font-semibold text-[#171918]">
+                      สถานะร้าน: {state.label}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#5c635f] truncate">
+                    ตารางเปิดร้าน: {state.scheduleText}
+                  </p>
+                  {manualError && (
+                    <p className="text-xs text-red-700 pt-1">{manualError}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 p-1 bg-[#f1f2ee] rounded-md self-start sm:self-auto shrink-0">
+                  <button
+                    type="button"
+                    disabled={manualBusy}
+                    aria-pressed={state.manualStatus === 'open'}
+                    onClick={() => void handleQuickManualStatus('open')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${
+                      state.manualStatus === 'open'
+                        ? 'bg-[#068448] text-white shadow-sm'
+                        : 'text-[#5c635f] hover:text-[#171918]'
+                    }`}
+                  >
+                    เปิดร้าน
+                  </button>
+                  <button
+                    type="button"
+                    disabled={manualBusy}
+                    aria-pressed={state.manualStatus === 'auto'}
+                    onClick={() => void handleQuickManualStatus('auto')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${
+                      state.manualStatus === 'auto'
+                        ? 'bg-white text-[#171918] shadow-sm'
+                        : 'text-[#5c635f] hover:text-[#171918]'
+                    }`}
+                  >
+                    ตามตาราง
+                  </button>
+                  <button
+                    type="button"
+                    disabled={manualBusy}
+                    aria-pressed={state.manualStatus === 'closed'}
+                    onClick={() => void handleQuickManualStatus('closed')}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${
+                      state.manualStatus === 'closed'
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'text-[#5c635f] hover:text-[#171918]'
+                    }`}
+                  >
+                    ปิดร้าน
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* 4-Column Unboxed Hairline KPI Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 p-4 sm:py-5 sm:px-6 bg-white border border-[#e4e6e1] rounded-lg">
             <div>
@@ -1259,6 +1421,122 @@ export function MerchantView({
                   </div>
                 )}
               </div>
+              <div className="space-y-3 pt-2 border-t border-[#e4e6e1]">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-medium text-[#171918]">
+                      วันและเวลาเปิด-ปิดร้าน <span className="text-red-600">*</span>
+                    </label>
+                    <p className="text-[11px] text-[#5c635f] mt-0.5">
+                      เลือกวันที่ร้านเปิดทำการ (อย่างน้อย 1 วัน) และกำหนดช่วงเวลาเปิด–ปิด
+                    </p>
+                  </div>
+                  {editOpenDays.length < 7 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditShopMsg(null);
+                        setEditShopIsError(false);
+                        setEditOpenDays([...ALL_WEEKDAYS]);
+                      }}
+                      className="text-[11px] font-medium text-[#068448] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      เปิดทุกวัน
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAY_OPTIONS.map((day) => {
+                    const selected = editOpenDays.includes(day.value);
+                    return (
+                      <button
+                        key={day.value}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          toggleOpenDay(
+                            editOpenDays,
+                            day.value,
+                            setEditOpenDays,
+                            (msg) => {
+                              setEditShopIsError(true);
+                              setEditShopMsg(msg);
+                            },
+                            () => {
+                              if (editShopIsError) {
+                                setEditShopMsg(null);
+                                setEditShopIsError(false);
+                              }
+                            }
+                          )
+                        }
+                        className={`px-3 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#068448] bg-[#eaf5ef] text-[#068448]'
+                            : 'border-[#e4e6e1] bg-white text-[#5c635f] hover:border-[#b9c0bc]'
+                        }`}
+                      >
+                        {day.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[#171918]">เวลาเปิดร้าน</label>
+                    <input
+                      type="time"
+                      value={editOpenTime}
+                      onChange={(e) => setEditOpenTime(e.target.value)}
+                      required
+                      className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-[#171918]">เวลาปิดร้าน</label>
+                    <input
+                      type="time"
+                      value={editCloseTime}
+                      onChange={(e) => setEditCloseTime(e.target.value)}
+                      required
+                      className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-[#171918]">
+                    โหมดเปิด–ปิดร้าน (แมนนวล / ตามตาราง)
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'auto', label: 'ตามตาราง' },
+                        { id: 'open', label: 'เปิดร้านเอง' },
+                        { id: 'closed', label: 'ปิดร้านเอง' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = editManualStatus === opt.id;
+                      const activeStyle =
+                        opt.id === 'closed'
+                          ? 'border-red-500 bg-red-50 text-red-700'
+                          : 'border-[#068448] bg-[#eaf5ef] text-[#068448]';
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setEditManualStatus(opt.id)}
+                          className={`py-2 px-2 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? activeStyle : 'border-[#e4e6e1] bg-white text-[#5c635f]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
               <div className="space-y-2 pt-2 border-t border-[#e4e6e1]">
                 <div>
                   <label className="block text-xs font-medium text-[#171918]">
@@ -1490,6 +1768,75 @@ export function MerchantView({
                   </div>
                 </div>
               )}
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-[#171918]">
+                  วันและเวลาเปิด-ปิดร้าน (อย่างน้อย 1 วัน)
+                </label>
+                {newOpenDays.length < 7 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShopFormError(null);
+                      setNewOpenDays([...ALL_WEEKDAYS]);
+                    }}
+                    className="text-[11px] font-medium text-[#068448] hover:underline cursor-pointer"
+                  >
+                    เปิดทุกวัน
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAY_OPTIONS.map((day) => {
+                  const selected = newOpenDays.includes(day.value);
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() =>
+                        toggleOpenDay(
+                          newOpenDays,
+                          day.value,
+                          setNewOpenDays,
+                          (msg) => setShopFormError(msg),
+                          () => setShopFormError(null)
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+                        selected
+                          ? 'border-[#068448] bg-[#eaf5ef] text-[#068448]'
+                          : 'border-[#e4e6e1] bg-white text-[#5c635f]'
+                      }`}
+                    >
+                      {day.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#5c635f]">เวลาเปิดร้าน</label>
+                  <input
+                    type="time"
+                    value={newOpenTime}
+                    onChange={(e) => setNewOpenTime(e.target.value)}
+                    required
+                    className="w-full rounded-md border border-[#e4e6e1] px-2.5 py-1.5 text-sm font-mono focus:outline-none focus:border-[#068448]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#5c635f]">เวลาปิดร้าน</label>
+                  <input
+                    type="time"
+                    value={newCloseTime}
+                    onChange={(e) => setNewCloseTime(e.target.value)}
+                    required
+                    className="w-full rounded-md border border-[#e4e6e1] px-2.5 py-1.5 text-sm font-mono focus:outline-none focus:border-[#068448]"
+                  />
+                </div>
+              </div>
             </div>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#171918]">
