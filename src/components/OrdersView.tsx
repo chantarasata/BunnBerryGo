@@ -214,6 +214,13 @@ export function OrdersView({
                       </div>
                     </div>
                   )}
+                  {order.rider?.status === 'accepted' && (
+                    <div className="rounded bg-sky-50 border border-sky-200 px-3 py-2 text-xs text-sky-900">
+                      <span className="font-semibold">ไรเดอร์ผู้จัดส่ง:</span>{' '}
+                      <span>{order.rider.riderName}</span> ·{' '}
+                      <span className="font-mono">{formatPhone(order.rider.riderPhone)}</span>
+                    </div>
+                  )}
 
                   {order.note && (
                     <p className="text-xs text-[#5c635f]">

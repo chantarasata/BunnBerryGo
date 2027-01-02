@@ -2,7 +2,7 @@ export type UserRole = 'customer' | 'merchant';
 
 export type MenuType = 'daily' | 'special';
 
-export type OrderStatus = 'pending_payment' | 'paid' | 'preparing' | 'completed';
+export type OrderStatus = 'pending_payment' | 'paid' | 'preparing' | 'delivering' | 'completed';
 
 export type DeliveryType = 'preorder' | 'instant';
 
@@ -27,6 +27,33 @@ export interface Shop {
   closeTime?: string;
   manualStatus?: ShopManualStatus;
   createdAt: number;
+}
+
+export type RiderStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface Rider {
+  riderId: string;
+  shopId: string;
+  name: string;
+  phone: string;
+  lineUserId?: string | null;
+  inviteCode: string;
+  status: RiderStatus;
+  inviteSentAt?: number | null;
+  respondedAt?: number | null;
+  createdAt: number;
+}
+
+export type DeliveryAssignStatus = 'waiting' | 'accepted' | 'rejected';
+
+export interface OrderRiderAssignment {
+  riderId: string;
+  riderName: string;
+  riderPhone: string;
+  status: DeliveryAssignStatus;
+  assignedAt: number;
+  respondedAt?: number | null;
+  attempt?: number;
 }
 
 export interface MenuItem {
@@ -110,6 +137,8 @@ export interface Order {
   paidAt?: number;
   deliveryProofUrl?: string | null;
   deliveredAt?: number | null;
+  rider?: OrderRiderAssignment | null;
+  rejectedRiderIds?: string[];
   note?: string;
   status: OrderStatus;
   createdAt: number;
@@ -206,6 +235,7 @@ export interface LineStatus {
   webhookPath: string;
   baseUrl: string;
   lineChatUrl?: string;
+  lineBasicId?: string;
 }
 
 export interface BootstrapPayload {
@@ -214,6 +244,7 @@ export interface BootstrapPayload {
   customer: CustomerProfile | null;
   shops: Shop[];
   menuItems: MenuItem[];
+  riders?: Rider[];
   cart: Cart | null;
   orders: Order[];
   notifications: MerchantNotification[];

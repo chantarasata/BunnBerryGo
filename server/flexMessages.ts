@@ -1,4 +1,4 @@
-import type { Cart, MenuItem, Order, Shop } from '../src/types.ts';
+import type { Cart, MenuItem, Order, Rider, Shop } from '../src/types.ts';
 
 function absoluteImageUrl(baseUrl: string, url?: string | null): string | undefined {
   if (!url) return undefined;
@@ -280,6 +280,8 @@ function statusDisplayMeta(status?: Order['status']): { label: string; color: st
       return { label: 'ชำระเงินแล้ว', color: '#068448' };
     case 'preparing':
       return { label: 'กำลังจัดเตรียมอาหาร', color: '#B45309' };
+    case 'delivering':
+      return { label: 'กำลังจัดส่ง', color: '#0369A1' };
     case 'completed':
       return { label: 'เสร็จสิ้น / จัดส่งแล้ว', color: '#068448' };
     case 'pending_payment':
@@ -551,6 +553,18 @@ export function orderStatusUpdateFlex(order: Order, baseUrl = '') {
                 color: statusMeta.color,
                 wrap: true,
               },
+              ...(order.status === 'delivering' && order.rider?.status === 'accepted'
+                ? [
+                    {
+                      type: 'text' as const,
+                      text: `ไรเดอร์ผู้จัดส่ง: ${order.rider.riderName} (${order.rider.riderPhone})`,
+                      size: 'xs' as const,
+                      color: '#374151',
+                      margin: 'xs' as const,
+                      wrap: true,
+                    },
+                  ]
+                : []),
             ],
           },
           { type: 'separator' as const, margin: 'md' as const },
@@ -921,3 +935,242 @@ export const RICH_MENU_IMAGES = {
 };
 
 export const RICH_MENU_SPECS = buildRichMenuSpecs();
+
+export function riderInviteFlex(shopName: string, rider: Rider) {
+  return {
+    type: 'flex' as const,
+    altText: `ร้าน ${shopName} เพิ่มคุณเป็นไรเดอร์ของร้าน กรุณากดคอนเฟิร์ม`,
+    contents: {
+      type: 'bubble' as const,
+      header: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        backgroundColor: '#068448',
+        paddingAll: 'md' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: 'เชิญเข้าร่วมทีมไรเดอร์',
+            color: '#FFFFFF',
+            weight: 'bold' as const,
+            size: 'md' as const,
+          },
+          {
+            type: 'text' as const,
+            text: shopName,
+            color: '#D1FAE5',
+            size: 'xs' as const,
+            wrap: true,
+          },
+        ],
+      },
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'sm' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: `สวัสดีคุณ ${rider.name}`,
+            weight: 'bold' as const,
+            size: 'md' as const,
+            color: '#171918',
+          },
+          {
+            type: 'text' as const,
+            text: `ร้าน ${shopName} เพิ่มคุณเป็นไรเดอร์ของร้าน กรุณากดคอนเฟิร์ม ถ้าตกลง`,
+            size: 'sm' as const,
+            color: '#374151',
+            wrap: true,
+          },
+          {
+            type: 'text' as const,
+            text: `เบอร์ติดต่อ: ${rider.phone}`,
+            size: 'xs' as const,
+            color: '#5c635f',
+          },
+        ],
+      },
+      footer: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'sm' as const,
+        contents: [
+          {
+            type: 'button' as const,
+            style: 'primary' as const,
+            color: '#068448',
+            height: 'sm' as const,
+            action: {
+              type: 'postback' as const,
+              label: 'ตกลงเป็นไรเดอร์',
+              data: `action=riderInvite&decision=accept&riderId=${encodeURIComponent(rider.riderId)}`,
+              displayText: `ตกลงเป็นไรเดอร์ร้าน ${shopName}`,
+            },
+          },
+          {
+            type: 'button' as const,
+            style: 'secondary' as const,
+            height: 'sm' as const,
+            action: {
+              type: 'postback' as const,
+              label: 'ปฏิเสธ',
+              data: `action=riderInvite&decision=reject&riderId=${encodeURIComponent(rider.riderId)}`,
+              displayText: `ปฏิเสธคำเชิญร้าน ${shopName}`,
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
+export function riderJobOfferFlex(order: Order, rider: Rider) {
+  const itemLines = order.items.map((i) => ({
+    type: 'text' as const,
+    text: `- ${i.name} x${i.qty}`,
+    size: 'sm' as const,
+    color: '#374151',
+    wrap: true,
+  }));
+
+  const delivery = order.delivery;
+  const mapsUrl =
+    delivery && typeof delivery.lat === 'number' && typeof delivery.lng === 'number'
+      ? `https://www.google.com/maps/search/?api=1&query=${delivery.lat.toFixed(6)},${delivery.lng.toFixed(6)}`
+      : null;
+
+  const shippingLabel =
+    order.deliveryType === 'preorder'
+      ? `พรีออเดอร์${order.deliverySlot ? ` (${order.deliverySlot})` : ''}`
+      : order.deliveryType === 'instant'
+      ? `ส่งทันที${typeof order.distanceKm === 'number' ? ` (${order.distanceKm.toFixed(1)} กม.)` : ''}`
+      : 'จัดส่ง';
+
+  return {
+    type: 'flex' as const,
+    altText: `งานจัดส่งใหม่ #${order.orderId} จากร้าน ${order.shopName}`,
+    contents: {
+      type: 'bubble' as const,
+      header: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        backgroundColor: '#0369A1',
+        paddingAll: 'md' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: `งานจัดส่งใหม่ #${order.orderId}`,
+            color: '#FFFFFF',
+            weight: 'bold' as const,
+            size: 'md' as const,
+          },
+          {
+            type: 'text' as const,
+            text: `ร้าน: ${order.shopName}`,
+            color: '#E0F2FE',
+            size: 'xs' as const,
+            wrap: true,
+          },
+        ],
+      },
+      body: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'xs' as const,
+        contents: [
+          {
+            type: 'text' as const,
+            text: `ถึงคุณ ${rider.name} — กรุณากดยืนยันว่ารับงานนี้หรือไม่`,
+            size: 'xs' as const,
+            color: '#0369A1',
+            weight: 'bold' as const,
+            wrap: true,
+          },
+          {
+            type: 'text' as const,
+            text: `ประเภท: ${shippingLabel}`,
+            size: 'xs' as const,
+            color: '#5c635f',
+            margin: 'xs' as const,
+          },
+          { type: 'separator' as const, margin: 'sm' as const },
+          ...itemLines,
+          { type: 'separator' as const, margin: 'sm' as const },
+          {
+            type: 'text' as const,
+            text: `ยอดรวมออเดอร์: ${order.total} บาท`,
+            size: 'sm' as const,
+            weight: 'bold' as const,
+            color: '#171918',
+            margin: 'xs' as const,
+          },
+          ...(delivery
+            ? [
+                {
+                  type: 'text' as const,
+                  text: `ผู้รับ: ${delivery.customerName} (${delivery.phone})`,
+                  size: 'xs' as const,
+                  color: '#374151',
+                  margin: 'xs' as const,
+                  wrap: true,
+                },
+                {
+                  type: 'text' as const,
+                  text: `${delivery.addressLabel ? `[${delivery.addressLabel}] ` : ''}${delivery.addressText}${delivery.landmark ? ` (${delivery.landmark})` : ''}`,
+                  size: 'xs' as const,
+                  color: '#5c635f',
+                  wrap: true,
+                },
+              ]
+            : []),
+        ],
+      },
+      footer: {
+        type: 'box' as const,
+        layout: 'vertical' as const,
+        spacing: 'sm' as const,
+        contents: [
+          ...(mapsUrl
+            ? [
+                {
+                  type: 'button' as const,
+                  style: 'link' as const,
+                  height: 'sm' as const,
+                  action: {
+                    type: 'uri' as const,
+                    label: 'เปิดแผนที่ Google Maps',
+                    uri: mapsUrl,
+                  },
+                },
+              ]
+            : []),
+          {
+            type: 'button' as const,
+            style: 'primary' as const,
+            color: '#068448',
+            height: 'sm' as const,
+            action: {
+              type: 'postback' as const,
+              label: 'รับงานนี้',
+              data: `action=riderJob&decision=accept&orderId=${encodeURIComponent(order.orderId)}&riderId=${encodeURIComponent(rider.riderId)}`,
+              displayText: `รับงานออเดอร์ #${order.orderId}`,
+            },
+          },
+          {
+            type: 'button' as const,
+            style: 'secondary' as const,
+            height: 'sm' as const,
+            action: {
+              type: 'postback' as const,
+              label: 'ไม่รับงาน',
+              data: `action=riderJob&decision=reject&orderId=${encodeURIComponent(order.orderId)}&riderId=${encodeURIComponent(rider.riderId)}`,
+              displayText: `ไม่รับงานออเดอร์ #${order.orderId}`,
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+

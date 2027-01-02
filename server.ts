@@ -11,15 +11,21 @@ import {
   addMenuItem,
   addToCart,
   attachOrderPaymentSlip,
+  assignOrderRider,
   clearCart,
   clearState,
+  createRider,
   createShop,
   deleteCustomerAddress,
   deleteMenuItem,
+  deleteRider,
   deleteShop,
   ensureCustomer,
+  findLineUidByPhone,
+  findRidersByInviteOrPhone,
   getAllMenuItems,
   getAllOrders,
+  getAllRiders,
   getAllShops,
   getCart,
   getCustomerByUserId,
@@ -28,12 +34,15 @@ import {
   getOrderById,
   getOrderHistoryByCustomer,
   getOrdersByCustomerUserId,
+  getRiderById,
+  getRidersByShop,
   getShopById,
   getShopsByOwner,
   getState,
   getTodayOrdersByShop,
   isValidLineUserId,
   markAllNotificationsRead,
+  normalizePhoneDigits,
   pushNotification,
   sanitizeLineUserId,
   saveOrder,
@@ -42,6 +51,7 @@ import {
   updateCustomerAddress,
   updateMenuItem,
   updateOrderStatus,
+  updateRider,
   updateShop,
   upsertCustomer,
 } from './server/store.ts';
@@ -63,6 +73,8 @@ import {
   orderSummaryFlex,
   qtySelectFlex,
   quickActionFlex,
+  riderInviteFlex,
+  riderJobOfferFlex,
   shopListFlex,
 } from './server/flexMessages.ts';
 import {
@@ -144,16 +156,17 @@ function isRealLineUid(raw?: string | null): boolean {
 }
 
 let cachedLineChatUrl: string | null = null;
+let cachedLineBasicId: string | null = null;
 let lineBotInfoFetchedAt = 0;
 
-async function getLineChatUrl(): Promise<string> {
+async function getLineBotInfo(): Promise<{ lineChatUrl: string; lineBasicId?: string }> {
   const status = getLineStatus();
   if (!status.configured || !process.env.CHANNEL_ACCESS_TOKEN) {
-    return 'https://line.me/R/nv/chat';
+    return { lineChatUrl: 'https://line.me/R/nv/chat' };
   }
   const now = Date.now();
   if (cachedLineChatUrl && now - lineBotInfoFetchedAt < 6 * 60 * 60 * 1000) {
-    return cachedLineChatUrl;
+    return { lineChatUrl: cachedLineChatUrl, lineBasicId: cachedLineBasicId || undefined };
   }
   try {
     const resp = await fetch('https://api.line.me/v2/bot/info', {
@@ -162,16 +175,82 @@ async function getLineChatUrl(): Promise<string> {
     if (resp.ok) {
       const info = (await resp.json()) as { basicId?: string };
       if (info.basicId && /^@[a-zA-Z0-9._-]+$/.test(info.basicId)) {
+        cachedLineBasicId = info.basicId;
         cachedLineChatUrl = `https://line.me/R/ti/p/${encodeURIComponent(info.basicId)}`;
         lineBotInfoFetchedAt = now;
-        return cachedLineChatUrl;
+        return { lineChatUrl: cachedLineChatUrl, lineBasicId: cachedLineBasicId };
       }
     }
   } catch (err) {
     console.warn('Could not fetch LINE bot info:', err);
   }
   lineBotInfoFetchedAt = now;
-  return cachedLineChatUrl || 'https://line.me/R/nv/chat';
+  return {
+    lineChatUrl: cachedLineChatUrl || 'https://line.me/R/nv/chat',
+    lineBasicId: cachedLineBasicId || undefined,
+  };
+}
+
+async function getLineChatUrl(): Promise<string> {
+  const info = await getLineBotInfo();
+  return info.lineChatUrl;
+}
+
+function buildRiderOaMessageUrl(lineBasicId: string | undefined, message: string): string | undefined {
+  if (!lineBasicId || !/^@[a-zA-Z0-9._-]+$/.test(lineBasicId)) return undefined;
+  return `https://line.me/R/oaMessage/${encodeURIComponent(lineBasicId)}/?${encodeURIComponent(message)}`;
+}
+
+async function pushMerchantText(ownerUserId: string, text: string): Promise<void> {
+  const lineClient = getLineClient();
+  if (!lineClient || !isRealLineUid(ownerUserId)) return;
+  try {
+    await lineClient.pushMessage({
+      to: ownerUserId,
+      messages: [{ type: 'text', text }],
+    });
+  } catch (err) {
+    console.error('LINE merchant pushMessage failed:', err);
+  }
+}
+
+async function pushRiderInvite(rider: { riderId: string; lineUserId?: string | null }, shopName: string): Promise<boolean> {
+  const lineClient = getLineClient();
+  const fullRider = getRiderById(rider.riderId);
+  if (!lineClient || !fullRider || !isRealLineUid(fullRider.lineUserId)) {
+    return false;
+  }
+  try {
+    const flex = riderInviteFlex(shopName, fullRider);
+    await lineClient.pushMessage({
+      to: fullRider.lineUserId!,
+      messages: [flex as unknown as line.messagingApi.Message],
+    });
+    updateRider(fullRider.riderId, { inviteSentAt: Date.now() });
+    return true;
+  } catch (err) {
+    console.error('LINE rider invite pushMessage failed:', err);
+    return false;
+  }
+}
+
+async function pushRiderJobOffer(order: Order, riderId: string): Promise<boolean> {
+  const lineClient = getLineClient();
+  const rider = getRiderById(riderId);
+  if (!lineClient || !rider || !isRealLineUid(rider.lineUserId)) {
+    return false;
+  }
+  try {
+    const flex = riderJobOfferFlex(order, rider);
+    await lineClient.pushMessage({
+      to: rider.lineUserId!,
+      messages: [flex as unknown as line.messagingApi.Message],
+    });
+    return true;
+  } catch (err) {
+    console.error('LINE rider job offer pushMessage failed:', err);
+    return false;
+  }
 }
 
 function getLineClient() {
@@ -1029,6 +1108,50 @@ async function startServer() {
       if (!lineClient || !('replyToken' in event) || !event.replyToken) continue;
 
       if (event.type === 'message' && event.message.type === 'text') {
+        const rawText = event.message.text.trim();
+        const riderMatch = rawText.match(/^(?:rider|ไรเดอร์)\s+([a-zA-Z0-9+-]+)$/i);
+        if (riderMatch) {
+          const matches = findRidersByInviteOrPhone(riderMatch[1]);
+          if (matches.length === 0) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: 'ไม่พบรหัสเชิญหรือเบอร์โทรศัพท์ไรเดอร์นี้ในระบบ กรุณาตรวจสอบกับร้านค้าอีกครั้งครับ',
+                },
+              ],
+            });
+            continue;
+          }
+          const flexMsgs: line.messagingApi.Message[] = [];
+          for (const matchedRider of matches.slice(0, 5)) {
+            const linked = updateRider(matchedRider.riderId, {
+              lineUserId: userId,
+              inviteSentAt: Date.now(),
+            });
+            const shop = getShopById(matchedRider.shopId);
+            if (linked && shop) {
+              if (linked.status === 'accepted') {
+                flexMsgs.push({
+                  type: 'text',
+                  text: `คุณได้ยืนยันเป็นไรเดอร์ของร้าน ${shop.name} เรียบร้อยแล้วครับ`,
+                });
+              } else {
+                flexMsgs.push(riderInviteFlex(shop.name, linked) as unknown as line.messagingApi.Message);
+              }
+            }
+          }
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages:
+              flexMsgs.length > 0
+                ? flexMsgs.slice(0, 5)
+                : [{ type: 'text', text: 'เชื่อมต่อบัญชีไรเดอร์เรียบร้อยครับ' }],
+          });
+          continue;
+        }
+
         const result = await handleSimulatorEvent({
           userId,
           eventType: 'text',
@@ -1047,6 +1170,149 @@ async function startServer() {
           messages: [{ type: 'text', text: 'รับสติกเกอร์แล้วครับ พิมพ์ "สั่งอาหาร" เพื่อดูเมนูได้เลย' }],
         });
       } else if (event.type === 'postback') {
+        const pbQuery = new URLSearchParams(event.postback.data || '');
+        const pbAction = pbQuery.get('action');
+
+        if (pbAction === 'riderInvite') {
+          const riderId = pbQuery.get('riderId') || '';
+          const decision = pbQuery.get('decision') === 'accept' ? 'accepted' : 'rejected';
+          const rider = getRiderById(riderId);
+          if (!rider) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [{ type: 'text', text: 'ไม่พบคำเชิญไรเดอร์นี้แล้ว (อาจถูกลบออกจากระบบ)' }],
+            });
+            continue;
+          }
+          const shop = getShopById(rider.shopId);
+          const shopName = shop?.name || 'ร้านค้า';
+          updateRider(rider.riderId, {
+            lineUserId: userId,
+            status: decision,
+            respondedAt: Date.now(),
+          });
+          const msgToMerchant =
+            decision === 'accepted'
+              ? `ไรเดอร์ ${rider.name} (${rider.phone}) กดยืนยันเข้าร่วมทีมไรเดอร์ร้าน ${shopName} แล้ว`
+              : `ไรเดอร์ ${rider.name} (${rider.phone}) ปฏิเสธคำเชิญเป็นไรเดอร์ร้าน ${shopName}`;
+          if (shop) {
+            pushNotification({
+              shopId: shop.shopId,
+              ownerUserId: shop.ownerUserId,
+              orderId: `RIDER-${rider.inviteCode}`,
+              message: msgToMerchant,
+              total: 0,
+            });
+            void pushMerchantText(shop.ownerUserId, msgToMerchant);
+          }
+          await lineClient.replyMessage({
+            replyToken: event.replyToken,
+            messages: [
+              {
+                type: 'text',
+                text:
+                  decision === 'accepted'
+                    ? `ยืนยันการเป็นไรเดอร์ของร้าน ${shopName} เรียบร้อยแล้วครับ เมื่อมีงานจัดส่งระบบจะส่งแจ้งเตือนที่นี่`
+                    : `รับทราบครับ คุณได้ปฏิเสธคำเชิญจากร้าน ${shopName} แล้ว`,
+              },
+            ],
+          });
+          continue;
+        }
+
+        if (pbAction === 'riderJob') {
+          const orderId = pbQuery.get('orderId') || '';
+          const riderId = pbQuery.get('riderId') || '';
+          const decision = pbQuery.get('decision') === 'accept' ? 'accept' : 'reject';
+          const order = getOrderById(orderId);
+          const rider = getRiderById(riderId);
+          if (!order || !rider) {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [{ type: 'text', text: 'ไม่พบข้อมูลงานจัดส่งนี้ในระบบ' }],
+            });
+            continue;
+          }
+          if (!order.rider || order.rider.riderId !== rider.riderId || order.rider.status !== 'waiting') {
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `งานออเดอร์ #${order.orderId} ถูกมอบหมายให้ไรเดอร์ท่านอื่น หรือคุณตอบรับไปแล้วครับ`,
+                },
+              ],
+            });
+            continue;
+          }
+          const shop = getShopById(order.shopId);
+          if (decision === 'accept') {
+            const updatedOrder = assignOrderRider(order.orderId, {
+              ...order.rider,
+              status: 'accepted',
+              respondedAt: Date.now(),
+            });
+            const notifyMsg = `ไรเดอร์ ${rider.name} (${rider.phone}) รับงานออเดอร์ #${order.orderId} แล้ว`;
+            if (shop) {
+              pushNotification({
+                shopId: shop.shopId,
+                ownerUserId: shop.ownerUserId,
+                orderId: order.orderId,
+                message: notifyMsg,
+                total: order.total,
+              });
+              void pushMerchantText(shop.ownerUserId, notifyMsg);
+            }
+            if (updatedOrder) {
+              await pushCustomerOrderMessage(updatedOrder, 'status_changed', baseUrl);
+            }
+            const mapsLine =
+              order.delivery && typeof order.delivery.lat === 'number' && typeof order.delivery.lng === 'number'
+                ? `\nแผนที่: https://www.google.com/maps/search/?api=1&query=${order.delivery.lat.toFixed(6)},${order.delivery.lng.toFixed(6)}`
+                : '';
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `ยืนยันรับงานออเดอร์ #${order.orderId} ร้าน ${order.shopName} เรียบร้อยแล้วครับ\nผู้รับ: ${order.delivery?.customerName || '-'} (${order.delivery?.phone || '-'})${order.delivery?.addressText ? `\nที่อยู่: ${order.delivery.addressText}` : ''}${mapsLine}`,
+                },
+              ],
+            });
+          } else {
+            assignOrderRider(
+              order.orderId,
+              {
+                ...order.rider,
+                status: 'rejected',
+                respondedAt: Date.now(),
+              },
+              { addRejectedRiderId: rider.riderId }
+            );
+            const notifyMsg = `ไรเดอร์ ${rider.name} (${rider.phone}) ไม่รับงานออเดอร์ #${order.orderId} กรุณาเข้าเว็บเพื่อเลือกไรเดอร์ใหม่`;
+            if (shop) {
+              pushNotification({
+                shopId: shop.shopId,
+                ownerUserId: shop.ownerUserId,
+                orderId: order.orderId,
+                message: notifyMsg,
+                total: order.total,
+              });
+              void pushMerchantText(shop.ownerUserId, notifyMsg);
+            }
+            await lineClient.replyMessage({
+              replyToken: event.replyToken,
+              messages: [
+                {
+                  type: 'text',
+                  text: `รับทราบครับ คุณปฏิเสธงานออเดอร์ #${order.orderId} แล้ว ระบบแจ้งให้ร้านค้าเลือกไรเดอร์ท่านอื่นเรียบร้อยครับ`,
+                },
+              ],
+            });
+          }
+          continue;
+        }
+
         const result = await handleSimulatorEvent({
           userId,
           eventType: 'postback',
@@ -1139,7 +1405,7 @@ async function startServer() {
   app.get('/api/bootstrap', async (req, res) => {
     const rawUserId = String(req.query.userId || '').trim();
     const userId = sanitizeLineUserId(rawUserId);
-    const lineChatUrl = await getLineChatUrl();
+    const { lineChatUrl, lineBasicId } = await getLineBotInfo();
 
     if (!isRealLineUid(userId)) {
       res.json({
@@ -1148,6 +1414,7 @@ async function startServer() {
         customer: null,
         shops: [],
         menuItems: [],
+        riders: [],
         cart: null,
         orders: [],
         notifications: [],
@@ -1155,6 +1422,7 @@ async function startServer() {
         lineStatus: {
           ...getLineStatus(),
           lineChatUrl,
+          lineBasicId,
         },
       });
       return;
@@ -1168,6 +1436,7 @@ async function startServer() {
       customer: getCustomerByUserId(userId),
       shops: getAllShops(),
       menuItems: getAllMenuItems(),
+      riders: getAllRiders(),
       cart: getCart(userId),
       orders: getAllOrders(),
       notifications: getNotifications(userId),
@@ -1175,6 +1444,7 @@ async function startServer() {
       lineStatus: {
         ...getLineStatus(),
         lineChatUrl,
+        lineBasicId,
       },
     });
   });
@@ -1804,8 +2074,210 @@ async function startServer() {
     res.json(getAllOrders());
   });
 
+  // Riders CRUD & LINE Invite
+  app.get('/api/shops/:shopId/riders', (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    res.json(getRidersByShop(shop.shopId));
+  });
+
+  app.post('/api/shops/:shopId/riders', async (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    const { userId, name, phone } = req.body as {
+      userId?: string;
+      name?: string;
+      phone?: string;
+    };
+    if (userId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์จัดการไรเดอร์ของร้านนี้' });
+        return;
+      }
+    }
+    const cleanName = String(name || '').trim();
+    const cleanPhone = normalizePhoneDigits(phone);
+    if (!cleanName) {
+      res.status(400).json({ error: 'กรุณากรอกชื่อไรเดอร์' });
+      return;
+    }
+    if (cleanPhone.length < 9 || cleanPhone.length > 15) {
+      res.status(400).json({ error: 'กรุณากรอกเบอร์โทรศัพท์ไรเดอร์ให้ถูกต้อง (อย่างน้อย 9 หลัก)' });
+      return;
+    }
+    const duplicate = getRidersByShop(shop.shopId).find((r) => normalizePhoneDigits(r.phone) === cleanPhone);
+    if (duplicate) {
+      res.status(400).json({ error: 'เบอร์โทรศัพท์นี้ถูกเพิ่มเป็นไรเดอร์ของร้านแล้ว' });
+      return;
+    }
+
+    const matchedUid = findLineUidByPhone(cleanPhone);
+    let rider = createRider(shop.shopId, cleanName, cleanPhone, matchedUid);
+    const { lineBasicId } = await getLineBotInfo();
+    const inviteMessage = `RIDER ${rider.inviteCode}`;
+    const oaMessageUrl = buildRiderOaMessageUrl(lineBasicId, inviteMessage);
+
+    let invitePushSent = false;
+    if (matchedUid) {
+      invitePushSent = await pushRiderInvite(rider, shop.name);
+      rider = getRiderById(rider.riderId) || rider;
+    }
+
+    res.status(201).json({
+      rider,
+      invitePushSent,
+      inviteMessage,
+      oaMessageUrl,
+      message: invitePushSent
+        ? `พบ LINE ที่ผูกกับเบอร์ ${cleanPhone} แล้ว และส่งข้อความเชิญไปยัง LINE ของไรเดอร์เรียบร้อย`
+        : 'บันทึกไรเดอร์แล้ว กรุณาส่งลิงก์หรือรหัสเชิญให้ไรเดอร์ทักไลน์ OA เพื่อเชื่อมบัญชีและกดคอนเฟิร์ม',
+    });
+  });
+
+  app.post('/api/shops/:shopId/riders/:riderId/resend-invite', async (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    const rider = getRiderById(req.params.riderId);
+    if (!shop || !rider || rider.shopId !== shop.shopId) {
+      res.status(404).json({ error: 'ไม่พบข้อมูลไรเดอร์' });
+      return;
+    }
+    const { userId } = req.body as { userId?: string };
+    if (userId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์จัดการไรเดอร์ของร้านนี้' });
+        return;
+      }
+    }
+
+    let nextRider = rider;
+    if (!isRealLineUid(nextRider.lineUserId)) {
+      const matchedUid = findLineUidByPhone(nextRider.phone);
+      if (matchedUid) {
+        nextRider = updateRider(nextRider.riderId, { lineUserId: matchedUid }) || nextRider;
+      }
+    }
+
+    const { lineBasicId } = await getLineBotInfo();
+    const inviteMessage = `RIDER ${nextRider.inviteCode}`;
+    const oaMessageUrl = buildRiderOaMessageUrl(lineBasicId, inviteMessage);
+
+    let invitePushSent = false;
+    if (isRealLineUid(nextRider.lineUserId)) {
+      if (nextRider.status === 'rejected') {
+        nextRider = updateRider(nextRider.riderId, { status: 'pending', respondedAt: null }) || nextRider;
+      }
+      invitePushSent = await pushRiderInvite(nextRider, shop.name);
+      nextRider = getRiderById(nextRider.riderId) || nextRider;
+    }
+
+    res.json({
+      rider: nextRider,
+      invitePushSent,
+      inviteMessage,
+      oaMessageUrl,
+      message: invitePushSent
+        ? `ส่งข้อความเชิญซ้ำไปยัง LINE ของ ${nextRider.name} เรียบร้อยแล้ว`
+        : 'ไรเดอร์ยังไม่เคยเชื่อมบัญชีกับ LINE OA กรุณาส่งลิงก์หรือรหัสเชิญให้ไรเดอร์ทักไลน์ก่อนครับ',
+    });
+  });
+
+  app.delete('/api/shops/:shopId/riders/:riderId', (req, res) => {
+    const shop = getShopById(req.params.shopId);
+    const rider = getRiderById(req.params.riderId);
+    if (!shop || !rider || rider.shopId !== shop.shopId) {
+      res.status(404).json({ error: 'ไม่พบข้อมูลไรเดอร์' });
+      return;
+    }
+    const rawUserId = req.query.userId;
+    if (rawUserId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(String(rawUserId)) || DEFAULT_USER_ID;
+      if (shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์ลบไรเดอร์ของร้านนี้' });
+        return;
+      }
+    }
+    deleteRider(rider.riderId);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/orders/:orderId/assign-rider', async (req, res) => {
+    const order = getOrderById(req.params.orderId);
+    if (!order) {
+      res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
+      return;
+    }
+    const shop = getShopById(order.shopId);
+    if (!shop) {
+      res.status(404).json({ error: 'ไม่พบร้านค้า' });
+      return;
+    }
+    const { userId, riderId } = req.body as { userId?: string; riderId?: string };
+    if (userId !== undefined) {
+      const cleanUserId = sanitizeLineUserId(userId) || DEFAULT_USER_ID;
+      if (shop.ownerUserId !== cleanUserId) {
+        res.status(403).json({ error: 'ไม่มีสิทธิ์มอบหมายงานให้ออเดอร์นี้' });
+        return;
+      }
+    }
+    const rider = riderId ? getRiderById(riderId) : undefined;
+    if (!rider || rider.shopId !== shop.shopId) {
+      res.status(404).json({ error: 'ไม่พบไรเดอร์ที่เลือกในร้านนี้' });
+      return;
+    }
+    if (rider.status !== 'accepted') {
+      res.status(400).json({ error: 'ไรเดอร์คนนี้ยังไม่ได้กดยืนยันเข้าร่วมร้าน' });
+      return;
+    }
+    if (!isRealLineUid(rider.lineUserId)) {
+      res.status(400).json({ error: 'ไรเดอร์คนนี้ยังไม่เชื่อมต่อกับ LINE OA จึงไม่สามารถส่งงานทางไลน์ได้' });
+      return;
+    }
+
+    const previousStatus = order.status;
+    const prevAttempt = order.rider?.attempt || 0;
+    const updated = assignOrderRider(
+      order.orderId,
+      {
+        riderId: rider.riderId,
+        riderName: rider.name,
+        riderPhone: rider.phone,
+        status: 'waiting',
+        assignedAt: Date.now(),
+        respondedAt: null,
+        attempt: prevAttempt + 1,
+      },
+      { setStatus: 'delivering' }
+    );
+    if (!updated) {
+      res.status(404).json({ error: 'ไม่พบคำสั่งซื้อ' });
+      return;
+    }
+
+    const pushedToRider = await pushRiderJobOffer(updated, rider.riderId);
+    if (previousStatus !== 'delivering') {
+      const baseUrl = (getLineStatus().baseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+      await pushCustomerOrderMessage(updated, 'status_changed', baseUrl);
+    }
+
+    res.json({
+      order: updated,
+      pushedToRider,
+      message: pushedToRider
+        ? `ส่งงานออเดอร์ #${updated.orderId} ให้ไรเดอร์ ${rider.name} กดยืนยันทาง LINE แล้ว`
+        : `บันทึกการมอบหมายงานให้ ${rider.name} แล้ว แต่ไม่สามารถส่งข้อความทาง LINE ได้`,
+    });
+  });
+
   app.patch('/api/orders/:orderId/status', async (req, res) => {
-    const allowed: OrderStatus[] = ['pending_payment', 'paid', 'preparing', 'completed'];
+    const allowed: OrderStatus[] = ['pending_payment', 'paid', 'preparing', 'delivering', 'completed'];
     const { status, userId, deliveryProofDataUrl } = req.body as {
       status?: OrderStatus;
       userId?: string;

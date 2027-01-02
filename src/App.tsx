@@ -8,6 +8,7 @@ import type {
   Order,
   OrderDeliverySnapshot,
   OrderStatus,
+  Rider,
   Shop,
 } from './types';
 import { api, getActiveUserId, getLineUid } from './lib/api';
@@ -47,7 +48,7 @@ function getInitialCartOpen(): boolean {
 function getInitialMerchantTab(): MerchantTab {
   if (typeof window === 'undefined') return 'orders';
   const param = new URLSearchParams(window.location.search).get('mtab');
-  if (param === 'orders' || param === 'menu' || param === 'shop') {
+  if (param === 'orders' || param === 'menu' || param === 'riders' || param === 'shop') {
     return param;
   }
   return 'orders';
@@ -60,11 +61,13 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState<boolean>(() => Boolean(getLineUid()));
   const [lineChatUrl, setLineChatUrl] = useState<string>('https://line.me/R/ti/p/@HomeBox');
+  const [lineBasicId, setLineBasicId] = useState<string | undefined>(undefined);
 
   const [activeUserId, setActiveUserId] = useState<string>(getActiveUserId);
   const [customer, setCustomer] = useState<CustomerProfile | null>(null);
   const [shops, setShops] = useState<Shop[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [riders, setRiders] = useState<Rider[]>([]);
   const [cart, setCart] = useState<Cart | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
 
@@ -94,12 +97,16 @@ export default function App() {
       if (data.lineStatus?.lineChatUrl) {
         setLineChatUrl(data.lineStatus.lineChatUrl);
       }
+      if (data.lineStatus?.lineBasicId) {
+        setLineBasicId(data.lineStatus.lineBasicId);
+      }
       if (data.authorized === false || !data.userId) {
         setAuthorized(false);
         setActiveUserId('');
         setCustomer(null);
         setShops([]);
         setMenuItems([]);
+        setRiders([]);
         setCart(null);
         setOrders([]);
         setLoadError(null);
@@ -110,6 +117,7 @@ export default function App() {
       setCustomer(data.customer);
       setShops(data.shops);
       setMenuItems(data.menuItems);
+      setRiders(Array.isArray(data.riders) ? data.riders : []);
       setCart(data.cart);
       setOrders(data.orders);
       setLoadError(null);
@@ -377,12 +385,15 @@ export default function App() {
               <MerchantView
                 shops={shops}
                 menuItems={menuItems}
+                riders={riders}
                 orders={orders}
                 activeUserId={activeUserId}
+                lineBasicId={lineBasicId}
                 initialTab={merchantTab}
                 onRefresh={loadBootstrap}
                 onOpenQr={(order) => setActiveQrOrder(order)}
                 onUpdateOrderStatus={handleUpdateOrderStatus}
+                onNotify={showToast}
               />
             )}
 

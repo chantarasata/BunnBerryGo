@@ -1,6 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Camera, Download, ExternalLink, ImagePlus, MapPin, Pencil, Plus, QrCode, Store, Trash2, X } from 'lucide-react';
-import type { MenuItem, MenuType, Order, OrderStatus, Shop } from '../types';
+import {
+  Bike,
+  Calendar,
+  Camera,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  ImagePlus,
+  MapPin,
+  Pencil,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Send,
+  Store,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import type { MenuItem, MenuType, Order, OrderStatus, Rider, Shop } from '../types';
 import { api } from '../lib/api';
 import {
   WEEKDAY_OPTIONS,
@@ -13,6 +32,7 @@ import {
   menuTypeLabel,
   googleMapsUrl,
   orderStatusMeta,
+  riderStatusMeta,
   sortWeekdays,
 } from '../lib/format';
 import {
@@ -40,13 +60,15 @@ import { MapLocationPicker } from './MapLocationPicker';
 import { downloadQrPng } from '../lib/download';
 import { ThaiQrPaymentHeader } from './ThaiQrPaymentHeader';
 
-export type MerchantTab = 'orders' | 'menu' | 'shop';
+export type MerchantTab = 'orders' | 'menu' | 'riders' | 'shop';
 
 interface MerchantViewProps {
   shops: Shop[];
   menuItems: MenuItem[];
+  riders?: Rider[];
   orders: Order[];
   activeUserId: string;
+  lineBasicId?: string;
   initialTab?: MerchantTab;
   onRefresh: () => Promise<void>;
   onOpenQr: (order: Order) => void;
@@ -55,17 +77,21 @@ interface MerchantViewProps {
     status: OrderStatus,
     deliveryProofDataUrl?: string | null
   ) => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 export function MerchantView({
   shops,
   menuItems,
+  riders = [],
   orders,
   activeUserId,
+  lineBasicId,
   initialTab,
   onRefresh,
   onOpenQr,
   onUpdateOrderStatus,
+  onNotify,
 }: MerchantViewProps) {
   const myShops = useMemo(
     () => shops.filter((s) => s.ownerUserId === activeUserId),
@@ -168,9 +194,39 @@ export function MerchantView({
   const [completingBusy, setCompletingBusy] = useState(false);
   const proofInputRef = useRef<HTMLInputElement>(null);
 
+  // Rider management state
+  const [riderName, setRiderName] = useState('');
+  const [riderPhone, setRiderPhone] = useState('');
+  const [riderBusy, setRiderBusy] = useState(false);
+  const [riderError, setRiderError] = useState<string | null>(null);
+  const [riderMsg, setRiderMsg] = useState<string | null>(null);
+  const [lastInvite, setLastInvite] = useState<{
+    rider: Rider;
+    invitePushSent: boolean;
+    inviteMessage: string;
+    oaMessageUrl?: string;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [resendingRiderId, setResendingRiderId] = useState<string | null>(null);
+
+  // Assign rider modal state (when dispatching order)
+  const [assigningOrder, setAssigningOrder] = useState<Order | null>(null);
+  const [assignBusyId, setAssignBusyId] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
+
   const shopMenu = useMemo(
     () => (currentShop ? menuItems.filter((m) => m.shopId === currentShop.shopId) : []),
     [menuItems, currentShop]
+  );
+
+  const shopRiders = useMemo(
+    () => (currentShop ? riders.filter((r) => r.shopId === currentShop.shopId) : []),
+    [riders, currentShop]
+  );
+
+  const acceptedRiders = useMemo(
+    () => shopRiders.filter((r) => r.status === 'accepted'),
+    [shopRiders]
   );
 
   const shopOrders = useMemo(
@@ -185,6 +241,131 @@ export function MerchantView({
 
   const visibleOrders = orderScope === 'today' ? todayOrders : shopOrders;
   const todayRevenue = todayOrders.reduce((sum, o) => sum + o.total, 0);
+
+  function buildOaLink(inviteMessage: string): string | undefined {
+    if (!lineBasicId || !/^@[a-zA-Z0-9._-]+$/.test(lineBasicId)) return undefined;
+    return `https://line.me/R/oaMessage/${encodeURIComponent(lineBasicId)}/?${encodeURIComponent(inviteMessage)}`;
+  }
+
+  async function handleCopyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      onNotify?.('คัดลอกข้อความเรียบร้อยแล้ว');
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      onNotify?.('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกข้อความด้วยตนเอง');
+    }
+  }
+
+  async function handleAddRider(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentShop) return;
+    setRiderError(null);
+    setRiderMsg(null);
+    const cleanName = riderName.trim();
+    const digits = riderPhone.replace(/[^\d]/g, '');
+    if (!cleanName) {
+      setRiderError('กรุณากรอกชื่อไรเดอร์');
+      return;
+    }
+    if (digits.length < 9) {
+      setRiderError('กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้อง (อย่างน้อย 9 หลัก)');
+      return;
+    }
+    setRiderBusy(true);
+    try {
+      const res = await api.createRider(currentShop.shopId, { name: cleanName, phone: digits });
+      setLastInvite({
+        rider: res.rider,
+        invitePushSent: res.invitePushSent,
+        inviteMessage: res.inviteMessage,
+        oaMessageUrl: res.oaMessageUrl || buildOaLink(res.inviteMessage),
+      });
+      setRiderMsg(res.message);
+      setRiderName('');
+      setRiderPhone('');
+      await onRefresh();
+    } catch (err) {
+      setRiderError(err instanceof Error ? err.message : 'เพิ่มไรเดอร์ไม่สำเร็จ');
+    } finally {
+      setRiderBusy(false);
+    }
+  }
+
+  async function handleResendInvite(rider: Rider) {
+    if (!currentShop) return;
+    setRiderError(null);
+    setRiderMsg(null);
+    setResendingRiderId(rider.riderId);
+    try {
+      const res = await api.resendRiderInvite(currentShop.shopId, rider.riderId);
+      setLastInvite({
+        rider: res.rider,
+        invitePushSent: res.invitePushSent,
+        inviteMessage: res.inviteMessage,
+        oaMessageUrl: res.oaMessageUrl || buildOaLink(res.inviteMessage),
+      });
+      setRiderMsg(res.message);
+      onNotify?.(res.message);
+      await onRefresh();
+    } catch (err) {
+      setRiderError(err instanceof Error ? err.message : 'ส่งคำเชิญซ้ำไม่สำเร็จ');
+    } finally {
+      setResendingRiderId(null);
+    }
+  }
+
+  async function handleDeleteRider(rider: Rider) {
+    if (!currentShop) return;
+    setRiderError(null);
+    try {
+      await api.deleteRider(currentShop.shopId, rider.riderId);
+      if (lastInvite?.rider.riderId === rider.riderId) {
+        setLastInvite(null);
+      }
+      onNotify?.(`ลบไรเดอร์ ${rider.name} เรียบร้อยแล้ว`);
+      await onRefresh();
+    } catch (err) {
+      setRiderError(err instanceof Error ? err.message : 'ลบไรเดอร์ไม่สำเร็จ');
+    }
+  }
+
+  function openAssignModal(order: Order) {
+    setAssigningOrder(order);
+    setAssignError(null);
+  }
+
+  async function handleAssignRider(order: Order, rider: Rider) {
+    setAssignError(null);
+    setAssignBusyId(rider.riderId);
+    try {
+      const res = await api.assignOrderRider(order.orderId, rider.riderId);
+      onNotify?.(res.message);
+      setAssigningOrder(null);
+      await onRefresh();
+    } catch (err) {
+      setAssignError(err instanceof Error ? err.message : 'ไม่สามารถส่งงานให้ไรเดอร์ได้');
+    } finally {
+      setAssignBusyId(null);
+    }
+  }
+
+  async function handleSelfDeliver(order: Order) {
+    setAssignError(null);
+    setAssignBusyId('self');
+    try {
+      await onUpdateOrderStatus(order.orderId, 'delivering');
+      setAssigningOrder(null);
+      await onRefresh();
+    } catch (err) {
+      setAssignError(err instanceof Error ? err.message : 'อัปเดตสถานะไม่สำเร็จ');
+    } finally {
+      setAssignBusyId(null);
+    }
+  }
 
   function openEditShopTab() {
     if (currentShop) {
@@ -724,6 +905,17 @@ export function MerchantView({
               </button>
               <button
                 type="button"
+                onClick={() => setTab('riders')}
+                className={`px-4 py-1.5 text-sm font-medium rounded whitespace-nowrap transition-colors cursor-pointer ${
+                  tab === 'riders'
+                    ? 'bg-white text-[#171918] shadow-sm'
+                    : 'text-[#5c635f] hover:text-[#171918]'
+                }`}
+              >
+                ไรเดอร์ ({acceptedRiders.length}/{shopRiders.length})
+              </button>
+              <button
+                type="button"
                 onClick={openEditShopTab}
                 className={`px-4 py-1.5 text-sm font-medium rounded whitespace-nowrap transition-colors cursor-pointer ${
                   tab === 'shop'
@@ -879,6 +1071,32 @@ export function MerchantView({
                             </div>
                           ) : null}
 
+                          {order.rider && (
+                            <div
+                              className={`text-xs rounded px-3 py-2 border space-y-0.5 ${
+                                order.rider.status === 'accepted'
+                                  ? 'bg-[#f3faf6] border-[#c6e4d3] text-[#068448]'
+                                  : order.rider.status === 'rejected'
+                                  ? 'bg-red-50 border-red-200 text-red-700'
+                                  : 'bg-amber-50 border-amber-200 text-amber-800'
+                              }`}
+                            >
+                              <p className="font-semibold flex items-center gap-1.5">
+                                <Bike className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {order.rider.status === 'accepted'
+                                    ? `ไรเดอร์ ${order.rider.riderName} รับงานแล้ว`
+                                    : order.rider.status === 'rejected'
+                                    ? `ไรเดอร์ ${order.rider.riderName} ไม่รับงาน`
+                                    : `รอไรเดอร์ ${order.rider.riderName} กดรับงานทาง LINE`}
+                                </span>
+                              </p>
+                              <p className="text-[11px] font-mono opacity-85">
+                                โทร {formatPhone(order.rider.riderPhone)}
+                              </p>
+                            </div>
+                          )}
+
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <button
                               type="button"
@@ -894,12 +1112,30 @@ export function MerchantView({
                                   : 'ดูรายละเอียด'}
                               </span>
                             </button>
+                            {order.status === 'delivering' && order.rider?.status !== 'accepted' && (
+                              <button
+                                type="button"
+                                onClick={() => openAssignModal(order)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-sky-700 rounded-md hover:bg-sky-800 cursor-pointer whitespace-nowrap"
+                              >
+                                <Bike className="w-3.5 h-3.5" />
+                                <span>
+                                  {order.rider?.status === 'rejected'
+                                    ? 'เลือกไรเดอร์ใหม่'
+                                    : order.rider
+                                    ? 'เปลี่ยนไรเดอร์'
+                                    : 'เลือกไรเดอร์'}
+                                </span>
+                              </button>
+                            )}
                             {meta.next && (
                               <button
                                 type="button"
                                 onClick={() => {
                                   if (meta.next === 'completed') {
                                     openCompleteModal(order);
+                                  } else if (meta.next === 'delivering') {
+                                    openAssignModal(order);
                                   } else {
                                     void onUpdateOrderStatus(order.orderId, meta.next!);
                                   }
@@ -1028,6 +1264,23 @@ export function MerchantView({
                             </td>
                             <td className="py-3.5 px-4 align-top whitespace-nowrap">
                               <span className={`text-xs font-medium ${meta.textClass}`}>{meta.label}</span>
+                              {order.rider && (
+                                <p
+                                  className={`text-[11px] font-medium mt-1 ${
+                                    order.rider.status === 'accepted'
+                                      ? 'text-[#068448]'
+                                      : order.rider.status === 'rejected'
+                                      ? 'text-red-600'
+                                      : 'text-amber-700'
+                                  }`}
+                                >
+                                  {order.rider.status === 'accepted'
+                                    ? `ไรเดอร์: ${order.rider.riderName} (รับงานแล้ว)`
+                                    : order.rider.status === 'rejected'
+                                    ? `${order.rider.riderName} ไม่รับงาน`
+                                    : `รอ ${order.rider.riderName} รับงาน`}
+                                </p>
+                              )}
                               {order.paymentSlipUrl && (
                                 <p className="text-[11px] text-[#068448] mt-1">
                                   <button
@@ -1052,7 +1305,7 @@ export function MerchantView({
                               )}
                             </td>
                             <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-2">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-2">
                                 <button
                                   type="button"
                                   onClick={() => onOpenQr(order)}
@@ -1067,12 +1320,30 @@ export function MerchantView({
                                       : 'QR'}
                                   </span>
                                 </button>
+                                {order.status === 'delivering' && order.rider?.status !== 'accepted' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openAssignModal(order)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-sky-700 rounded hover:bg-sky-800 cursor-pointer"
+                                  >
+                                    <Bike className="w-3.5 h-3.5" />
+                                    <span>
+                                      {order.rider?.status === 'rejected'
+                                        ? 'เลือกไรเดอร์ใหม่'
+                                        : order.rider
+                                        ? 'เปลี่ยนไรเดอร์'
+                                        : 'เลือกไรเดอร์'}
+                                    </span>
+                                  </button>
+                                )}
                                 {meta.next && (
                                   <button
                                     type="button"
                                     onClick={() => {
                                       if (meta.next === 'completed') {
                                         openCompleteModal(order);
+                                      } else if (meta.next === 'delivering') {
+                                        openAssignModal(order);
                                       } else {
                                         void onUpdateOrderStatus(order.orderId, meta.next!);
                                       }
@@ -1179,7 +1450,222 @@ export function MerchantView({
             </div>
           )}
 
-          {/* Tab 3: Edit Shop & PromptPay */}
+          {/* Tab 3: Rider List & LINE Invite */}
+          {tab === 'riders' && (
+            <div className="space-y-6">
+              <form
+                onSubmit={handleAddRider}
+                className="max-w-xl bg-white border border-[#e4e6e1] rounded-lg p-5 sm:p-6 space-y-4"
+              >
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold text-[#171918] flex items-center gap-2">
+                    <UserPlus className="w-4 h-4 text-[#068448]" />
+                    <span>เพิ่มไรเดอร์ของร้าน</span>
+                  </h2>
+                  <p className="text-xs text-[#5c635f] leading-relaxed">
+                    ระบบจะค้นหาบัญชี LINE ที่ผูกกับเบอร์โทรศัพท์นี้และส่งข้อความเชิญให้อัตโนมัติหากไรเดอร์เคยใช้งานผ่าน LINE OA แล้ว หากยังไม่เคยเชื่อมต่อ ระบบจะสร้างรหัสเชิญและลิงก์ให้ไรเดอร์กดทักไลน์ OA เพื่อยืนยันรับสิทธิ์
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-[#171918]">
+                      ชื่อไรเดอร์ <span className="text-red-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={riderName}
+                      onChange={(e) => setRiderName(e.target.value)}
+                      placeholder="เช่น พี่บอย"
+                      required
+                      className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm focus:outline-none focus:border-[#068448]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-xs font-medium text-[#171918]">
+                      เบอร์โทรศัพท์ <span className="text-red-600">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={riderPhone}
+                      onChange={(e) => setRiderPhone(e.target.value)}
+                      placeholder="0812345678"
+                      required
+                      className="w-full rounded-md border border-[#e4e6e1] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[#068448]"
+                    />
+                  </div>
+                </div>
+
+                {riderError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                    {riderError}
+                  </p>
+                )}
+                {riderMsg && (
+                  <p className="text-xs text-[#068448] bg-[#eaf5ef] border border-[#c6e4d3] rounded px-3 py-2">
+                    {riderMsg}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={riderBusy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] disabled:opacity-60 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{riderBusy ? 'กำลังบันทึก...' : 'เพิ่มไรเดอร์และส่งคำเชิญ'}</span>
+                </button>
+              </form>
+
+              {lastInvite && !lastInvite.invitePushSent && (
+                <div className="max-w-xl rounded-lg border border-amber-200 bg-amber-50 p-4 sm:p-5 space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-amber-900">
+                      ขั้นตอนเชื่อม LINE สำหรับคุณ {lastInvite.rider.name}
+                    </p>
+                    <p className="text-xs text-amber-800 leading-relaxed">
+                      ยังไม่พบ LINE ของเบอร์ <span className="font-mono">{formatPhone(lastInvite.rider.phone)}</span> ในระบบ (นโยบาย LINE ไม่อนุญาตให้แอดเพื่อนจากเบอร์โทรโดยตรง) กรุณาส่งข้อความหรือลิงก์ด้านล่างให้ไรเดอร์กดทัก LINE OA จากนั้นระบบจะส่งปุ่มกดคอนเฟิร์มให้อัตโนมัติครับ
+                    </p>
+                  </div>
+                  <div className="bg-white border border-amber-200 rounded-md px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-semibold text-[#171918]">
+                      {lastInvite.inviteMessage}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(
+                          `cmd-${lastInvite.rider.riderId}`,
+                          `ร้าน ${currentShop.name} เพิ่มคุณเป็นไรเดอร์ กรุณาทัก LINE OA${lineBasicId ? ` (${lineBasicId})` : ''} แล้วพิมพ์ส่งข้อความ: ${lastInvite.inviteMessage}${lastInvite.oaMessageUrl ? `\nหรือกดลิงก์: ${lastInvite.oaMessageUrl}` : ''}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#171918] bg-[#f8f8f6] border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedKey === `cmd-${lastInvite.rider.riderId}` ? (
+                        <Check className="w-3.5 h-3.5 text-[#068448]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>คัดลอกคำเชิญ</span>
+                    </button>
+                  </div>
+                  {lastInvite.oaMessageUrl && (
+                    <a
+                      href={lastInvite.oaMessageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#068448] hover:underline"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>เปิดลิงก์เชื่อม LINE OA (ส่งต่อให้ไรเดอร์กดได้ทันที)</span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              <div className="bg-white border border-[#e4e6e1] rounded-lg overflow-hidden">
+                <div className="px-4 sm:px-6 py-3.5 border-b border-[#e4e6e1] flex items-center justify-between gap-2 bg-[#f8f8f6]">
+                  <h3 className="text-sm font-semibold text-[#171918]">
+                    รายชื่อไรเดอร์ของร้าน ({shopRiders.length})
+                  </h3>
+                  <span className="text-xs text-[#5c635f]">
+                    พร้อมรับงาน {acceptedRiders.length} คน
+                  </span>
+                </div>
+
+                {shopRiders.length === 0 ? (
+                  <div className="py-12 px-4 text-center space-y-1.5">
+                    <Bike className="w-8 h-8 text-[#9aa29d] mx-auto" strokeWidth={1.5} />
+                    <p className="text-sm font-medium text-[#171918]">ยังไม่มีไรเดอร์ในร้านนี้</p>
+                    <p className="text-xs text-[#5c635f]">
+                      เพิ่มชื่อและเบอร์โทรศัพท์ไรเดอร์ด้านบนเพื่อส่งคำเชิญผ่าน LINE OA
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#e4e6e1]">
+                    {shopRiders.map((r) => {
+                      const statusMeta = riderStatusMeta(r.status);
+                      const linked = Boolean(r.lineUserId);
+                      const inviteMsg = `RIDER ${r.inviteCode}`;
+                      const oaUrl = buildOaLink(inviteMsg);
+                      return (
+                        <li
+                          key={r.riderId}
+                          className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-[#171918]">{r.name}</span>
+                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded ${statusMeta.className}`}>
+                                {statusMeta.label}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium px-2 py-0.5 rounded ${
+                                  linked
+                                    ? 'bg-[#f3faf6] text-[#068448] border border-[#c6e4d3]'
+                                    : 'bg-[#f1f2ee] text-[#5c635f]'
+                                }`}
+                              >
+                                {linked ? 'เชื่อม LINE แล้ว' : 'ยังไม่เชื่อม LINE'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#5c635f] font-mono">
+                              โทร {formatPhone(r.phone)} · รหัสเชิญ {r.inviteCode}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {!linked && oaUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyText(
+                                    `row-${r.riderId}`,
+                                    `ร้าน ${currentShop.name} เพิ่มคุณเป็นไรเดอร์ กรุณาทัก LINE OA${lineBasicId ? ` (${lineBasicId})` : ''} แล้วพิมพ์ส่งข้อความ: ${inviteMsg}\nหรือกดลิงก์: ${oaUrl}`
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#171918] bg-white border border-[#e4e6e1] rounded hover:bg-[#f1f2ee] cursor-pointer"
+                              >
+                                {copiedKey === `row-${r.riderId}` ? (
+                                  <Check className="w-3.5 h-3.5 text-[#068448]" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>คัดลอกลิงก์เชิญ</span>
+                              </button>
+                            )}
+                            {r.status !== 'accepted' && (
+                              <button
+                                type="button"
+                                disabled={resendingRiderId === r.riderId}
+                                onClick={() => void handleResendInvite(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#068448] bg-[#f3faf6] border border-[#c6e4d3] rounded hover:bg-[#e3f3ea] disabled:opacity-60 cursor-pointer"
+                              >
+                                <RefreshCw
+                                  className={`w-3.5 h-3.5 ${resendingRiderId === r.riderId ? 'animate-spin' : ''}`}
+                                />
+                                <span>ส่งคำเชิญ</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteRider(r)}
+                              className="p-1.5 text-[#5c635f] hover:text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                              aria-label={`ลบไรเดอร์ ${r.name}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 4: Edit Shop & PromptPay */}
           {tab === 'shop' && (
             <form
               onSubmit={handleUpdateShop}
@@ -2165,6 +2651,151 @@ export function MerchantView({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal: Assign / Reassign Rider for Delivery */}
+      {assigningOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="fixed inset-0 bg-black/40"
+            onClick={() => {
+              if (!assignBusyId) setAssigningOrder(null);
+            }}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-md bg-white border border-[#e4e6e1] rounded-t-2xl sm:rounded-lg shadow-xl p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-semibold text-[#171918]">
+                  เลือกไรเดอร์จัดส่ง #{assigningOrder.orderId}
+                </h3>
+                <p className="text-xs text-[#5c635f] mt-0.5">
+                  ระบบจะส่งรายละเอียดงานไปที่ LINE ของไรเดอร์เพื่อให้กดยืนยันรับงาน
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(assignBusyId)}
+                onClick={() => setAssigningOrder(null)}
+                className="p-1 text-[#5c635f] hover:text-[#171918] cursor-pointer"
+                aria-label="ปิด"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {assigningOrder.rider?.status === 'rejected' && (
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                ไรเดอร์ {assigningOrder.rider.riderName} ไม่รับงานออเดอร์นี้ กรุณาเลือกไรเดอร์คนอื่น
+              </div>
+            )}
+
+            {acceptedRiders.length === 0 ? (
+              <div className="py-6 text-center rounded-md border border-dashed border-[#e4e6e1] bg-[#f8f8f6] space-y-2">
+                <p className="text-sm font-medium text-[#171918]">
+                  ยังไม่มีไรเดอร์ที่กดยืนยันเข้าร่วมร้าน
+                </p>
+                <p className="text-xs text-[#5c635f]">
+                  เพิ่มไรเดอร์และให้ไรเดอร์กดยืนยันทาง LINE OA ก่อนมอบหมายงาน
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssigningOrder(null);
+                    setTab('riders');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#068448] rounded-md hover:bg-[#056b3a] cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>ไปที่แท็ปไรเดอร์</span>
+                </button>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {acceptedRiders.map((r) => {
+                  const rejectedBefore = Boolean(assigningOrder.rejectedRiderIds?.includes(r.riderId));
+                  const isCurrentWaiting =
+                    assigningOrder.rider?.riderId === r.riderId && assigningOrder.rider.status === 'waiting';
+                  const hasLine = Boolean(r.lineUserId);
+                  return (
+                    <li
+                      key={r.riderId}
+                      className="rounded-md border border-[#e4e6e1] p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold text-[#171918]">{r.name}</span>
+                          {rejectedBefore && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
+                              ปฏิเสธงานนี้แล้ว
+                            </span>
+                          )}
+                          {isCurrentWaiting && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                              กำลังรอตอบรับ
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-mono text-[#5c635f] mt-0.5">
+                          โทร {formatPhone(r.phone)}
+                          {!hasLine ? ' · ยังไม่เชื่อม LINE' : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!hasLine || Boolean(assignBusyId)}
+                        onClick={() => void handleAssignRider(assigningOrder, r)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#068448] rounded hover:bg-[#056b3a] disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>
+                          {assignBusyId === r.riderId
+                            ? 'กำลังส่ง...'
+                            : isCurrentWaiting
+                            ? 'ส่งซ้ำ'
+                            : 'ส่งงานให้คนนี้'}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {assignError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                {assignError}
+              </p>
+            )}
+
+            <div className="pt-2 border-t border-[#e4e6e1] flex flex-wrap items-center justify-between gap-2">
+              {assigningOrder.status !== 'delivering' && (
+                <button
+                  type="button"
+                  disabled={Boolean(assignBusyId)}
+                  onClick={() => void handleSelfDeliver(assigningOrder)}
+                  className="text-xs font-medium text-[#5c635f] hover:text-[#171918] hover:underline cursor-pointer"
+                >
+                  {assignBusyId === 'self'
+                    ? 'กำลังเปลี่ยนสถานะ...'
+                    : 'ร้านจัดส่งเอง (เปลี่ยนเป็นกำลังจัดส่ง)'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={Boolean(assignBusyId)}
+                onClick={() => setAssigningOrder(null)}
+                className="ml-auto px-4 py-2 text-xs font-medium text-[#5c635f] hover:text-[#171918] cursor-pointer"
+              >
+                ปิด
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

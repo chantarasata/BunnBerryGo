@@ -172,6 +172,13 @@ export function OrderQrModal({ order, onClose, onSubmitPaymentSlip }: OrderQrMod
                 หมายเหตุ: <span className="text-[#171918]">{order.note}</span>
               </p>
             )}
+            {order.rider?.status === 'accepted' && (
+              <div className="mt-2.5 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                <span className="font-semibold">ไรเดอร์ผู้จัดส่ง:</span>{' '}
+                <span>{order.rider.riderName}</span> ·{' '}
+                <span className="font-mono">{formatPhone(order.rider.riderPhone)}</span>
+              </div>
+            )}
           </div>
 
           {/* 2. Payment Slip Upload (when pending payment) */}

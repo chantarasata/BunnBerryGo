@@ -58,6 +58,13 @@ export function orderStatusMeta(status: OrderStatus): { label: string; textClass
     case 'preparing':
       return {
         label: 'กำลังจัดเตรียม',
+        textClass: 'text-amber-700',
+        next: 'delivering',
+        nextLabel: 'จัดส่ง / เลือกไรเดอร์',
+      };
+    case 'delivering':
+      return {
+        label: 'กำลังจัดส่ง',
         textClass: 'text-sky-700',
         next: 'completed',
         nextLabel: 'ส่งมอบเรียบร้อย',
@@ -67,6 +74,30 @@ export function orderStatusMeta(status: OrderStatus): { label: string; textClass
       return {
         label: 'สำเร็จแล้ว',
         textClass: 'text-[#5c635f]',
+      };
+  }
+}
+
+export function riderStatusMeta(status: 'pending' | 'accepted' | 'rejected'): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case 'accepted':
+      return {
+        label: 'ยืนยันเป็นไรเดอร์แล้ว',
+        className: 'bg-[#e3f3ea] text-[#068448]',
+      };
+    case 'rejected':
+      return {
+        label: 'ปฏิเสธคำเชิญ',
+        className: 'bg-red-50 text-red-700 border border-red-200',
+      };
+    case 'pending':
+    default:
+      return {
+        label: 'รอยืนยัน',
+        className: 'bg-amber-50 text-amber-800 border border-amber-200',
       };
   }
 }

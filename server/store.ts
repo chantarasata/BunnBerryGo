@@ -9,7 +9,9 @@ import type {
   MenuType,
   MerchantNotification,
   Order,
+  OrderRiderAssignment,
   OrderStatus,
+  Rider,
   SavedAddress,
   Shop,
   UserRole,
@@ -36,6 +38,7 @@ interface DatabaseSchema {
   userState: Record<string, UserState>;
   carts: Record<string, Cart>;
   orders: Record<string, Order>;
+  riders: Record<string, Rider>;
   notifications: MerchantNotification[];
 }
 
@@ -240,6 +243,7 @@ function buildSeedData(): DatabaseSchema {
     userState: {},
     carts: {},
     orders,
+    riders: {},
     notifications,
   };
 }
@@ -309,6 +313,9 @@ function loadDatabase(): DatabaseSchema {
         }
       }
 
+      if (!loaded.riders || typeof loaded.riders !== 'object') {
+        loaded.riders = {};
+      }
       if (!loaded.customers[DEFAULT_USER_ID]) {
         const sampleAddressId = 'addr-seed-1';
         const now = Date.now();
@@ -1000,4 +1007,156 @@ export function getOrdersByCustomerUserId(rawUserId: string): Order[] {
   return Object.values(db.orders)
     .filter((o) => o.customerUserId === userId || o.delivery?.userId === userId)
     .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+// Riders & Dispatch
+export function normalizePhoneDigits(raw?: string | null): string {
+  const digits = String(raw || '').replace(/[^\d]/g, '');
+  if (digits.startsWith('66') && digits.length === 11) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+function isRealLineUserId(raw?: string | null): boolean {
+  return Boolean(raw && /^U[0-9a-f]{16,}$/i.test(String(raw).trim()));
+}
+
+export function findLineUidByPhone(rawPhone: string): string | null {
+  const target = normalizePhoneDigits(rawPhone);
+  if (target.length < 9) return null;
+
+  for (const rider of Object.values(db.riders)) {
+    if (isRealLineUserId(rider.lineUserId) && normalizePhoneDigits(rider.phone) === target) {
+      return rider.lineUserId!;
+    }
+  }
+
+  for (const customer of Object.values(db.customers)) {
+    if (!isRealLineUserId(customer.userId)) continue;
+    if (normalizePhoneDigits(customer.phone) === target) {
+      return customer.userId;
+    }
+    if (
+      Array.isArray(customer.addresses) &&
+      customer.addresses.some((a) => normalizePhoneDigits(a.phone) === target)
+    ) {
+      return customer.userId;
+    }
+  }
+
+  return null;
+}
+
+function generateRiderInviteCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'RD';
+  for (let i = 0; i < 4; i++) {
+    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return code;
+}
+
+export function createRider(
+  shopId: string,
+  name: string,
+  rawPhone: string,
+  lineUserId?: string | null
+): Rider {
+  const riderId = `rd-${nanoid(8)}`;
+  const phone = normalizePhoneDigits(rawPhone);
+  let inviteCode = generateRiderInviteCode();
+  const existingCodes = new Set(Object.values(db.riders).map((r) => r.inviteCode));
+  while (existingCodes.has(inviteCode)) {
+    inviteCode = generateRiderInviteCode();
+  }
+  const rider: Rider = {
+    riderId,
+    shopId,
+    name: name.trim(),
+    phone,
+    lineUserId: lineUserId && isRealLineUserId(lineUserId) ? lineUserId : null,
+    inviteCode,
+    status: 'pending',
+    inviteSentAt: null,
+    respondedAt: null,
+    createdAt: Date.now(),
+  };
+  db.riders[riderId] = rider;
+  save();
+  return rider;
+}
+
+export function getRiderById(riderId: string): Rider | undefined {
+  return db.riders[riderId];
+}
+
+export function getRidersByShop(shopId: string): Rider[] {
+  return Object.values(db.riders)
+    .filter((r) => r.shopId === shopId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function getAllRiders(): Rider[] {
+  return Object.values(db.riders).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function findRidersByInviteOrPhone(token: string): Rider[] {
+  const raw = String(token || '').trim();
+  const upper = raw.toUpperCase();
+  const byCode = Object.values(db.riders).filter((r) => r.inviteCode.toUpperCase() === upper);
+  if (byCode.length > 0) return byCode;
+
+  const digits = normalizePhoneDigits(raw);
+  if (digits.length >= 9) {
+    return Object.values(db.riders).filter((r) => normalizePhoneDigits(r.phone) === digits);
+  }
+  return [];
+}
+
+export function updateRider(
+  riderId: string,
+  patch: Partial<Pick<Rider, 'name' | 'phone' | 'lineUserId' | 'status' | 'inviteSentAt' | 'respondedAt'>>
+): Rider | null {
+  const existing = db.riders[riderId];
+  if (!existing) return null;
+  db.riders[riderId] = {
+    ...existing,
+    ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+    ...(patch.phone !== undefined ? { phone: normalizePhoneDigits(patch.phone) } : {}),
+    ...(patch.lineUserId !== undefined ? { lineUserId: patch.lineUserId } : {}),
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+    ...(patch.inviteSentAt !== undefined ? { inviteSentAt: patch.inviteSentAt } : {}),
+    ...(patch.respondedAt !== undefined ? { respondedAt: patch.respondedAt } : {}),
+  };
+  save();
+  return db.riders[riderId];
+}
+
+export function deleteRider(riderId: string): boolean {
+  if (!db.riders[riderId]) return false;
+  delete db.riders[riderId];
+  save();
+  return true;
+}
+
+export function assignOrderRider(
+  orderId: string,
+  assignment: OrderRiderAssignment | null,
+  options?: { setStatus?: OrderStatus; addRejectedRiderId?: string }
+): Order | null {
+  const order = db.orders[orderId];
+  if (!order) return null;
+  order.rider = assignment;
+  if (options?.setStatus) {
+    order.status = options.setStatus;
+  }
+  if (options?.addRejectedRiderId) {
+    const prev = Array.isArray(order.rejectedRiderIds) ? order.rejectedRiderIds : [];
+    if (!prev.includes(options.addRejectedRiderId)) {
+      order.rejectedRiderIds = [...prev, options.addRejectedRiderId];
+    }
+  }
+  save();
+  return order;
 }

@@ -9,6 +9,7 @@ import type {
   Order,
   OrderDeliverySnapshot,
   OrderStatus,
+  Rider,
   SavedAddress,
   Shop,
   UserState,
@@ -304,6 +305,48 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ dataUrl }),
     }),
+
+  createRider: (shopId: string, payload: { name: string; phone: string }) =>
+    request<{
+      rider: Rider;
+      invitePushSent: boolean;
+      inviteMessage: string;
+      oaMessageUrl?: string;
+      message: string;
+    }>(`/api/shops/${encodeURIComponent(shopId)}/riders`, {
+      method: 'POST',
+      body: JSON.stringify({ userId: getActiveUserId(), ...payload }),
+    }),
+
+  resendRiderInvite: (shopId: string, riderId: string) =>
+    request<{
+      rider: Rider;
+      invitePushSent: boolean;
+      inviteMessage: string;
+      oaMessageUrl?: string;
+      message: string;
+    }>(
+      `/api/shops/${encodeURIComponent(shopId)}/riders/${encodeURIComponent(riderId)}/resend-invite`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ userId: getActiveUserId() }),
+      }
+    ),
+
+  deleteRider: (shopId: string, riderId: string) =>
+    request<{ ok: boolean }>(
+      `/api/shops/${encodeURIComponent(shopId)}/riders/${encodeURIComponent(riderId)}?userId=${encodeURIComponent(getActiveUserId())}`,
+      { method: 'DELETE' }
+    ),
+
+  assignOrderRider: (orderId: string, riderId: string) =>
+    request<{ order: Order; pushedToRider: boolean; message: string }>(
+      `/api/orders/${encodeURIComponent(orderId)}/assign-rider`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ userId: getActiveUserId(), riderId }),
+      }
+    ),
 
   markNotificationsRead: () =>
     request<{ ok: boolean }>('/api/notifications/read', {
